@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "FitBG",
+    "slug": "fitnessApp",
+    "scheme": "fitnessapp",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#090B0E",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#090B0E",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "Разрешете достъп до физическата активност за отчитане на крачките."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Разрешете достъп до камерата за сканиране на баркодове и заснемане на храна.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Разрешете достъп до галерията за избор на снимки на ястия за AI анализ.",
+          "cameraPermission": "Разрешете достъп до камерата за заснемане на ястия за AI анализ.",
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}

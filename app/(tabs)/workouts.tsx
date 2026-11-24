@@ -1,0 +1,352 @@
+import { Ionicons } from '@expo/vector-icons';
+import React, { useMemo, useState } from 'react';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { ActiveWorkoutView } from '../../src/components/ActiveWorkoutView';
+import { ExerciseDetailModal } from '../../src/components/ExerciseDetailModal';
+import { ExerciseLibrary } from '../../src/components/ExerciseLibrary';
+import { RoutineBuilderModal } from '../../src/components/RoutineBuilderModal';
+import { ScreenHeader } from '../../src/components/ScreenHeader';
+import { WorkoutHistory } from '../../src/components/WorkoutHistory';
+import { useFitnessStore } from '../../src/store/useFitnessStore';
+import { COLORS, RADIUS, SPACING } from '../../src/theme/colors';
+import type { Exercise, WorkoutRoutine, WorkoutSummary } from '../../src/types/fitness';
+import { formatKg } from '../../src/utils/workoutStats';
+
+type Segment = 'routines' | 'exercises' | 'history';
+
+export default function WorkoutsScreen() {
+  const routines = useFitnessStore((s) => s.routines);
+  const exercises = useFitnessStore((s) => s.exercises);
+  const sessionCount = useFitnessStore((s) => s.workoutSessions.length);
+  const activeWorkout = useFitnessStore((s) => s.activeWorkout);
+  const startWorkout = useFitnessStore((s) => s.startWorkout);
+  const removeRoutine = useFitnessStore((s) => s.removeRoutine);
+
+  const [segment, setSegment] = useState<Segment>('routines');
+  const [detailExercise, setDetailExercise] = useState<Exercise | null>(null);
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [summary, setSummary] = useState<WorkoutSummary | null>(null);
+
+  const exerciseById = useMemo(() => new Map(exercises.map((e) => [e.id, e])), [exercises]);
+  const readyRoutines = routines.filter((r) => !r.isCustom);
+  const customRoutines = routines.filter((r) => r.isCustom);
+
+  const startRoutine = (routine: WorkoutRoutine) => {
+    startWorkout(
+      routine.title,
+      routine.exerciseIds.map((id) => ({
+        exerciseId: id,
+        sets: routine.exerciseSets?.[id] ?? routine.defaultSets,
+      }))
+    );
+  };
+
+  const confirmDelete = (routine: WorkoutRoutine) => {
+    Alert.alert('Изтриване', `Да изтрия ли „${routine.title}“?`, [
+      { text: 'Не', style: 'cancel' },
+      { text: 'Изтрий', style: 'destructive', onPress: () => removeRoutine(routine.id) },
+    ]);
+  };
+
+  const renderRoutine = (routine: WorkoutRoutine) => (
+    <View key={routine.id} style={styles.card}>
+      <View style={styles.rowBetween}>
+        <View style={styles.levelPill}>
+          <Text style={styles.levelPillText}>{routine.level}</Text>
+        </View>
+        <View style={styles.metaRight}>
+          <Text style={styles.meta}>~{routine.estimatedMinutes} мин</Text>
+          {routine.isCustom ? (
+            <Pressable onPress={() => confirmDelete(routine)} hitSlop={8}>
+              <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+      <Text style={styles.routineTitle}>{routine.title}</Text>
+      <Text style={styles.routineSubtitle}>{routine.subtitle}</Text>
+
+      <View style={styles.previewBox}>
+        {routine.exerciseIds.map((id, idx) => {
+          const ex = exerciseById.get(id);
+          if (!ex) return null;
+          const sets = routine.exerciseSets?.[id] ?? routine.defaultSets;
+          return (
+            <View key={id} style={styles.previewRow}>
+              <Text style={styles.previewIdx}>{idx + 1}.</Text>
+              <Text style={styles.previewName} numberOfLines={1}>
+                {ex.name}
+              </Text>
+              <Text style={styles.previewSets}>
+                {routine.isCustom ? `${sets} сер.` : `${sets}×${routine.defaultReps}`}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+
+      <Pressable
+        onPress={() => startRoutine(routine)}
+        style={({ pressed }) => [styles.startBtn, pressed && styles.pressed]}
+      >
+        <Ionicons name="play" size={16} color={COLORS.accentText} />
+        <Text style={styles.startBtnText}>Започни</Text>
+      </Pressable>
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      {activeWorkout ? (
+        <ActiveWorkoutView onFinished={setSummary} onInfo={setDetailExercise} />
+      ) : (
+        <>
+          <ScreenHeader
+            title="Тренировки"
+            subtitle={`${exercises.length} упражнения · ${sessionCount} тренировки`}
+          />
+
+          <View style={styles.segmentWrap}>
+            {(
+              [
+                { key: 'routines', label: 'Програми' },
+                { key: 'exercises', label: 'Упражнения' },
+                { key: 'history', label: 'История' },
+              ] as const
+            ).map((tab) => {
+              const active = segment === tab.key;
+              return (
+                <Pressable
+                  key={tab.key}
+                  onPress={() => setSegment(tab.key)}
+                  style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                >
+                  <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {segment === 'routines' && (
+              <View style={styles.gap}>
+                <Pressable
+                  onPress={() => startWorkout('Свободна тренировка', [])}
+                  style={({ pressed }) => [styles.freeBtn, pressed && styles.pressed]}
+                >
+                  <Ionicons name="add-circle" size={24} color={COLORS.accentText} />
+                  <Text style={styles.freeBtnText}>+ Започни свободна тренировка</Text>
+                </Pressable>
+
+                <Text style={styles.sectionTitle}>Готови програми</Text>
+                {readyRoutines.map(renderRoutine)}
+
+                <View style={styles.rowBetween}>
+                  <Text style={styles.sectionTitle}>Моите програми</Text>
+                </View>
+                {customRoutines.map(renderRoutine)}
+                <Pressable onPress={() => setBuilderOpen(true)} style={styles.createBtn}>
+                  <Ionicons name="add" size={20} color={COLORS.accent} />
+                  <Text style={styles.createBtnText}>+ Създай собствена програма</Text>
+                </Pressable>
+              </View>
+            )}
+
+            {segment === 'exercises' && (
+              <ExerciseLibrary onSelect={setDetailExercise} onInfo={setDetailExercise} />
+            )}
+
+            {segment === 'history' && <WorkoutHistory />}
+          </ScrollView>
+        </>
+      )}
+
+      <ExerciseDetailModal exercise={detailExercise} onClose={() => setDetailExercise(null)} />
+      <RoutineBuilderModal visible={builderOpen} onClose={() => setBuilderOpen(false)} />
+
+      <Modal
+        visible={summary !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSummary(null)}
+      >
+        <View style={styles.overlay}>
+          <View style={styles.summaryCard}>
+            <Ionicons name="trophy" size={44} color={COLORS.accent} />
+            <Text style={styles.summaryTitle}>Тренировката е завършена!</Text>
+            <Text style={styles.summarySubtitle}>{summary?.title}</Text>
+            <View style={styles.summaryStats}>
+              <SummaryStat
+                label="Общ обем"
+                value={`${formatKg(Math.round(summary?.totalVolumeKg ?? 0))} кг`}
+              />
+              <SummaryStat label="Серии" value={String(summary?.setsCompleted ?? 0)} />
+              <SummaryStat label="Време" value={`${summary?.durationMin ?? 0} мин`} />
+            </View>
+            <Pressable
+              onPress={() => {
+                setSummary(null);
+                setSegment('history');
+              }}
+              style={styles.summaryBtn}
+            >
+              <Text style={styles.summaryBtnText}>Готово</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+function SummaryStat({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.summaryStat}>
+      <Text style={styles.summaryStatValue}>{value}</Text>
+      <Text style={styles.summaryStatLabel}>{label}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: COLORS.bg },
+  segmentWrap: {
+    flexDirection: 'row',
+    marginHorizontal: SPACING.xl,
+    marginBottom: SPACING.md,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 4,
+    gap: 4,
+  },
+  segmentBtn: {
+    flex: 1,
+    height: 36,
+    borderRadius: RADIUS.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentBtnActive: { backgroundColor: COLORS.accent },
+  segmentText: { color: COLORS.textSecondary, fontSize: 13, fontWeight: '700' },
+  segmentTextActive: { color: COLORS.accentText },
+  scrollContent: { paddingHorizontal: SPACING.xl, paddingBottom: SPACING.xxxl },
+  gap: { gap: SPACING.md },
+  freeBtn: {
+    height: 60,
+    borderRadius: RADIUS.lg,
+    backgroundColor: COLORS.accent,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+  },
+  freeBtnText: { color: COLORS.accentText, fontSize: 17, fontWeight: '800' },
+  pressed: { opacity: 0.85 },
+  sectionTitle: {
+    color: COLORS.text,
+    fontSize: 18,
+    fontWeight: '800',
+    marginTop: SPACING.sm,
+  },
+  card: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.lg,
+    gap: SPACING.sm,
+  },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  metaRight: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
+  levelPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.accentMuted,
+  },
+  levelPillText: { color: COLORS.accent, fontSize: 11, fontWeight: '800' },
+  meta: { color: COLORS.textSecondary, fontSize: 12, fontWeight: '600' },
+  routineTitle: { color: COLORS.text, fontSize: 19, fontWeight: '800' },
+  routineSubtitle: { color: COLORS.textSecondary, fontSize: 13, lineHeight: 19 },
+  previewBox: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADIUS.md,
+    padding: SPACING.md,
+    gap: 8,
+  },
+  previewRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
+  previewIdx: { color: COLORS.accent, fontSize: 12, fontWeight: '800', width: 18 },
+  previewName: { flex: 1, color: COLORS.text, fontSize: 13, fontWeight: '600' },
+  previewSets: { color: COLORS.textSecondary, fontSize: 12, fontWeight: '700' },
+  startBtn: {
+    height: 46,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.accent,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+  },
+  startBtnText: { color: COLORS.accentText, fontSize: 15, fontWeight: '800' },
+  createBtn: {
+    height: 54,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: COLORS.accentBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+  },
+  createBtnText: { color: COLORS.accent, fontSize: 15, fontWeight: '800' },
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: SPACING.xl,
+  },
+  summaryCard: {
+    width: '100%',
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    borderColor: COLORS.accentBorder,
+    padding: SPACING.xxl,
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  summaryTitle: { color: COLORS.text, fontSize: 22, fontWeight: '800', textAlign: 'center' },
+  summarySubtitle: { color: COLORS.textSecondary, fontSize: 14, fontWeight: '600' },
+  summaryStats: { flexDirection: 'row', gap: SPACING.md, marginVertical: SPACING.lg },
+  summaryStat: {
+    flex: 1,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADIUS.md,
+    paddingVertical: SPACING.md,
+    alignItems: 'center',
+    gap: 2,
+  },
+  summaryStatValue: { color: COLORS.accent, fontSize: 18, fontWeight: '800' },
+  summaryStatLabel: { color: COLORS.textSecondary, fontSize: 11, fontWeight: '600' },
+  summaryBtn: {
+    height: 50,
+    alignSelf: 'stretch',
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  summaryBtnText: { color: COLORS.accentText, fontSize: 16, fontWeight: '800' },
+});
