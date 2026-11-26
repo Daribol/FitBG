@@ -1,9 +1,8 @@
 -- ============================================================================
 -- FitBG — Supabase Cloud Sync & Auth Schema (Phase 5)
 -- ============================================================================
--- Run this script in the Supabase SQL Editor (https://supabase.com/dashboard)
--- to provision all tables, Row Level Security (RLS) policies, indexes, and
--- store-compliant self-service account deletion RPC.
+-- Provisions all tables, Row Level Security (RLS) policies, Data API grants,
+-- indexes, and store-compliant self-service account deletion RPC.
 --
 -- Tables:
 --   1. public.profiles          — 1:1 UserProfile synced per authenticated user
@@ -16,13 +15,16 @@
 --   - public.delete_own_account()   — Store-compliant self-service account deletion
 -- ============================================================================
 
+grant usage on schema public to anon, authenticated;
+
 -- Helper trigger function to keep `updated_at` current on row updates
 create or replace function public.touch_updated_at()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
-  new.updated_at = now();
+  new.updated_at = pg_catalog.now();
   return new;
 end;
 $$;
@@ -58,27 +60,33 @@ create trigger trg_profiles_updated_at
   for each row execute function public.touch_updated_at();
 
 alter table public.profiles enable row level security;
+revoke all on table public.profiles from anon;
+grant select, insert, update, delete on table public.profiles to authenticated;
 
 drop policy if exists "Users can read own profile" on public.profiles;
 create policy "Users can read own profile"
   on public.profiles for select
-  using (auth.uid() = id);
+  to authenticated
+  using ((select auth.uid()) = id);
 
 drop policy if exists "Users can insert own profile" on public.profiles;
 create policy "Users can insert own profile"
   on public.profiles for insert
-  with check (auth.uid() = id);
+  to authenticated
+  with check ((select auth.uid()) = id);
 
 drop policy if exists "Users can update own profile" on public.profiles;
 create policy "Users can update own profile"
   on public.profiles for update
-  using (auth.uid() = id)
-  with check (auth.uid() = id);
+  to authenticated
+  using ((select auth.uid()) = id)
+  with check ((select auth.uid()) = id);
 
 drop policy if exists "Users can delete own profile" on public.profiles;
 create policy "Users can delete own profile"
   on public.profiles for delete
-  using (auth.uid() = id);
+  to authenticated
+  using ((select auth.uid()) = id);
 
 -- ============================================================================
 -- 2. WORKOUT SESSIONS (`WorkoutSession`)
@@ -107,27 +115,33 @@ create trigger trg_workout_sessions_updated_at
   for each row execute function public.touch_updated_at();
 
 alter table public.workout_sessions enable row level security;
+revoke all on table public.workout_sessions from anon;
+grant select, insert, update, delete on table public.workout_sessions to authenticated;
 
 drop policy if exists "Users can read own workout sessions" on public.workout_sessions;
 create policy "Users can read own workout sessions"
   on public.workout_sessions for select
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can insert own workout sessions" on public.workout_sessions;
 create policy "Users can insert own workout sessions"
   on public.workout_sessions for insert
-  with check (auth.uid() = user_id);
+  to authenticated
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can update own workout sessions" on public.workout_sessions;
 create policy "Users can update own workout sessions"
   on public.workout_sessions for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can delete own workout sessions" on public.workout_sessions;
 create policy "Users can delete own workout sessions"
   on public.workout_sessions for delete
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
 -- ============================================================================
 -- 3. FOOD LOGS (`FoodLog`)
@@ -158,27 +172,33 @@ create trigger trg_food_logs_updated_at
   for each row execute function public.touch_updated_at();
 
 alter table public.food_logs enable row level security;
+revoke all on table public.food_logs from anon;
+grant select, insert, update, delete on table public.food_logs to authenticated;
 
 drop policy if exists "Users can read own food logs" on public.food_logs;
 create policy "Users can read own food logs"
   on public.food_logs for select
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can insert own food logs" on public.food_logs;
 create policy "Users can insert own food logs"
   on public.food_logs for insert
-  with check (auth.uid() = user_id);
+  to authenticated
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can update own food logs" on public.food_logs;
 create policy "Users can update own food logs"
   on public.food_logs for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can delete own food logs" on public.food_logs;
 create policy "Users can delete own food logs"
   on public.food_logs for delete
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
 -- ============================================================================
 -- 4. DAILY ACTIVITY (`DailyActivity`)
@@ -204,27 +224,33 @@ create trigger trg_daily_activity_updated_at
   for each row execute function public.touch_updated_at();
 
 alter table public.daily_activity enable row level security;
+revoke all on table public.daily_activity from anon;
+grant select, insert, update, delete on table public.daily_activity to authenticated;
 
 drop policy if exists "Users can read own daily activity" on public.daily_activity;
 create policy "Users can read own daily activity"
   on public.daily_activity for select
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can insert own daily activity" on public.daily_activity;
 create policy "Users can insert own daily activity"
   on public.daily_activity for insert
-  with check (auth.uid() = user_id);
+  to authenticated
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can update own daily activity" on public.daily_activity;
 create policy "Users can update own daily activity"
   on public.daily_activity for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can delete own daily activity" on public.daily_activity;
 create policy "Users can delete own daily activity"
   on public.daily_activity for delete
-  using (auth.uid() = user_id);
+  to authenticated
+  using ((select auth.uid()) = user_id);
 
 -- ============================================================================
 -- 5. STORE-COMPLIANT SELF-SERVICE ACCOUNT DELETION RPC
@@ -238,10 +264,10 @@ create or replace function public.delete_own_account()
 returns void
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
-  caller_id uuid := auth.uid();
+  caller_id uuid := (select auth.uid());
 begin
   if caller_id is null then
     raise exception 'Not authenticated';
@@ -251,5 +277,5 @@ begin
 end;
 $$;
 
-revoke all on function public.delete_own_account() from public;
+revoke all on function public.delete_own_account() from public, anon;
 grant execute on function public.delete_own_account() to authenticated;

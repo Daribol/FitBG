@@ -382,7 +382,7 @@ export async function analyzeMealPhotoWithAi(
 
   if (accessToken) {
     headers.Authorization = `Bearer ${accessToken}`;
-  } else if (SUPABASE_ANON_KEY) {
+  } else if (SUPABASE_ANON_KEY.startsWith('eyJ')) {
     headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
   }
 
