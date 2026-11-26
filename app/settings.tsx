@@ -15,7 +15,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { StepperInput } from '../src/components/StepperInput';
-import { useFitnessStore } from '../src/store/useFitnessStore';
+import { useCloudSyncStore } from '../src/store/useCloudSyncStore';
+import {
+  getTodayAiScanStats,
+  useFitnessStore,
+} from '../src/store/useFitnessStore';
 import { COLORS, RADIUS, SPACING } from '../src/theme/colors';
 import type { ActivityLevel, FitnessGoal, Gender } from '../src/types/fitness';
 import {
@@ -30,6 +34,20 @@ export default function SettingsScreen() {
   const overrideGoals = useFitnessStore((s) => s.overrideGoals);
   const resetOnboarding = useFitnessStore((s) => s.resetOnboarding);
   const resetDemoData = useFitnessStore((s) => s.resetDemoData);
+  const aiScanUsage = useFitnessStore((s) => s.aiScanUsage);
+  const storedAiLimit = useFitnessStore((s) => s.dailyAiScanLimit);
+  const setDailyAiScanLimit = useFitnessStore((s) => s.setDailyAiScanLimit);
+
+  const cloudConfigured = useCloudSyncStore((s) => s.isConfigured);
+  const cloudUser = useCloudSyncStore((s) => s.user);
+  const syncStatus = useCloudSyncStore((s) => s.syncStatus);
+  const syncNow = useCloudSyncStore((s) => s.syncNow);
+
+  const [aiLimitDraft, setAiLimitDraft] = useState<number>(storedAiLimit);
+  const aiStats = useMemo(
+    () => getTodayAiScanStats(aiScanUsage, aiLimitDraft),
+    [aiScanUsage, aiLimitDraft]
+  );
 
   // Profile form state
   const [name, setName] = useState(profile.name ?? 'Атлет');
@@ -115,6 +133,8 @@ export default function SettingsScreen() {
       });
     }
 
+    setDailyAiScanLimit(aiLimitDraft);
+
     router.back();
   };
 
@@ -174,6 +194,88 @@ export default function SettingsScreen() {
               <Text style={styles.feedbackText}>{savedFeedback}</Text>
             </View>
           ) : null}
+
+          {/* Section 0: Account & Cloud Sync */}
+          <View style={styles.section}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>АКАУНТ И ОБЛАЧЕН БЕКЪП</Text>
+              <View style={styles.modeBadge}>
+                <Text style={styles.modeBadgeText}>
+                  {cloudUser
+                    ? syncStatus === 'syncing'
+                      ? 'Синхронизира...'
+                      : 'Вписан'
+                    : cloudConfigured
+                      ? 'Локален режим'
+                      : 'Офлайн MVP'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.card}>
+              <Pressable
+                onPress={() => router.push('/account')}
+                style={styles.accountCardRow}
+              >
+                <View style={styles.accountIconCircle}>
+                  <Ionicons
+                    name={cloudUser ? 'cloud-done' : 'person-circle-outline'}
+                    size={22}
+                    color={COLORS.accent}
+                  />
+                </View>
+                <View style={styles.accountTextCol}>
+                  <Text style={styles.accountTitle} numberOfLines={1}>
+                    {cloudUser
+                      ? cloudUser.email ?? 'Активен облачен профил'
+                      : 'Вход / Регистрация в облака'}
+                  </Text>
+                  <Text style={styles.accountSubtitle}>
+                    {cloudUser
+                      ? 'Архивиране на профил, тренировки, храни и крачки'
+                      : 'Синхронизирай данните си между устройства или работи офлайн'}
+                  </Text>
+                </View>
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={COLORS.textMuted}
+                />
+              </Pressable>
+
+              {cloudUser ? (
+                <Pressable
+                  onPress={() => {
+                    void syncNow().then((res) => {
+                      if (res.ok) {
+                        setSavedFeedback(
+                          'Данните бяха синхронизирани успешно с облака.'
+                        );
+                      } else if (res.error) {
+                        setSavedFeedback(res.error);
+                      }
+                    });
+                  }}
+                  disabled={syncStatus === 'syncing'}
+                  style={({ pressed }) => [
+                    styles.autoCalcBtn,
+                    pressed && styles.btnPressed,
+                  ]}
+                >
+                  <Ionicons
+                    name="sync-outline"
+                    size={18}
+                    color={COLORS.accent}
+                  />
+                  <Text style={styles.autoCalcBtnText}>
+                    {syncStatus === 'syncing'
+                      ? 'Синхронизиране...'
+                      : 'Синхронизирай с облака сега'}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
 
           {/* Section 1: Personal Profile */}
           <View style={styles.section}>
@@ -415,8 +517,44 @@ export default function SettingsScreen() {
 
           {/* Section 3: Utilities */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>ПРИЛОЖЕНИЕ</Text>
+            <Text style={styles.sectionTitle}>ПРИЛОЖЕНИЕ И AI СКЕНИРАНЕ</Text>
             <View style={styles.card}>
+              <StepperInput
+                label="Дневен лимит AI скенер"
+                value={aiLimitDraft}
+                unit="скан."
+                min={1}
+                max={30}
+                step={1}
+                onChange={setAiLimitDraft}
+                helperText={`Използвани днес: ${aiStats.usedToday} от ${aiStats.limit}`}
+              />
+
+              <View style={styles.divider} />
+
+              <Pressable
+                onPress={() => router.push('/account')}
+                style={styles.utilityRow}
+              >
+                <View style={styles.utilityLeft}>
+                  <Ionicons
+                    name="shield-checkmark-outline"
+                    size={19}
+                    color={COLORS.protein}
+                  />
+                  <Text style={styles.utilityText}>
+                    Акаунт, поверителност и изтриване на данни
+                  </Text>
+                </View>
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={COLORS.textMuted}
+                />
+              </Pressable>
+
+              <View style={styles.divider} />
+
               <Pressable
                 onPress={handleRestartOnboarding}
                 style={styles.utilityRow}
@@ -564,6 +702,35 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     padding: SPACING.lg,
     gap: SPACING.lg,
+  },
+  accountCardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+  },
+  accountIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.accentMuted,
+    borderWidth: 1,
+    borderColor: COLORS.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accountTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  accountTitle: {
+    color: COLORS.text,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  accountSubtitle: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    lineHeight: 16,
   },
   fieldGroup: {
     gap: SPACING.sm,

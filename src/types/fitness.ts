@@ -185,6 +185,7 @@ export interface AiRecognizedFoodItem {
   id: string;
   name: string;
   grams: number;
+  estimatedGrams: number;
   calories: number;
   proteinG: number;
   carbsG: number;
@@ -195,6 +196,13 @@ export interface AiRecognizedFoodItem {
   fatsPer100g: number;
   confidence?: number;
 }
+
+export interface AiScanUsage {
+  date: string; // YYYY-MM-DD
+  count: number;
+}
+
+export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 
 export interface DailyActivity {
   date: string; // YYYY-MM-DD

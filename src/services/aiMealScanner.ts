@@ -1,6 +1,11 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
 import { roundMacro } from '../data/foods';
+import { getSupabaseAccessToken, SUPABASE_ANON_KEY } from '../lib/supabase';
+import {
+  getTodayAiScanStats,
+  useFitnessStore,
+} from '../store/useFitnessStore';
 import type { AiRecognizedFoodItem } from '../types/fitness';
 
 export interface AiMealScanResult {
@@ -9,8 +14,14 @@ export interface AiMealScanResult {
   isMock: boolean;
 }
 
+export interface AnalyzeMealOptions {
+  /** Set true when the caller already ran `compressMealImageForAi` on this payload. */
+  skipCompression?: boolean;
+}
+
 interface RemoteAiItemPayload {
   name?: string;
+  estimatedGrams?: number | string;
   grams?: number | string;
   calories?: number | string;
   proteinG?: number | string;
@@ -28,6 +39,7 @@ interface RemoteAiItemPayload {
 }
 
 interface RemoteAiResponsePayload {
+  error?: string;
   items?: RemoteAiItemPayload[];
   foods?: RemoteAiItemPayload[];
   mealItems?: RemoteAiItemPayload[];
@@ -41,8 +53,36 @@ interface RemoteAiResponsePayload {
   };
 }
 
+const AUTO_COMPRESS_BASE64_THRESHOLD = 320_000; // ~240 KB raw image threshold
+
+export function getAiMealEndpoint(): string {
+  return process.env.EXPO_PUBLIC_AI_MEAL_ENDPOINT?.trim() ?? '';
+}
+
+export function isAiEndpointConfigured(): boolean {
+  const endpoint = getAiMealEndpoint();
+  if (!endpoint) return false;
+  try {
+    const parsed = new URL(endpoint);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function stripDataUriPrefix(base64OrUri: string): string {
   return base64OrUri.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '').trim();
+}
+
+function isLocalOrDataUri(input: string): boolean {
+  const trimmed = input.trim();
+  return (
+    trimmed.startsWith('file://') ||
+    trimmed.startsWith('content://') ||
+    trimmed.startsWith('ph://') ||
+    trimmed.startsWith('assets-library://') ||
+    trimmed.startsWith('data:image/')
+  );
 }
 
 function toSafeNum(val: unknown, fallback = 0): number {
@@ -61,19 +101,20 @@ function makeAiItemId(idx: number): string {
 function buildAiItemFromPer100g(
   idx: number,
   name: string,
-  grams: number,
+  estimatedGrams: number,
   caloriesPer100g: number,
   proteinPer100g: number,
   carbsPer100g: number,
   fatsPer100g: number,
   confidence?: number
 ): AiRecognizedFoodItem {
-  const safeGrams = Math.max(1, Math.round(grams));
+  const safeGrams = Math.max(1, Math.round(estimatedGrams));
   const factor = safeGrams / 100;
   return {
     id: makeAiItemId(idx),
     name,
     grams: safeGrams,
+    estimatedGrams: safeGrams,
     calories: Math.round(caloriesPer100g * factor),
     proteinG: roundMacro(proteinPer100g * factor),
     carbsG: roundMacro(carbsPer100g * factor),
@@ -93,7 +134,10 @@ function normalizeRemoteItem(
   const name = raw.name?.trim();
   if (!name) return null;
 
-  const grams = Math.max(1, Math.round(toSafeNum(raw.grams, 150)));
+  const estimatedGrams = Math.max(
+    1,
+    Math.round(toSafeNum(raw.estimatedGrams ?? raw.grams, 150))
+  );
   const hasPer100g =
     raw.caloriesPer100g !== undefined ||
     raw.proteinPer100g !== undefined ||
@@ -111,7 +155,7 @@ function normalizeRemoteItem(
     return buildAiItemFromPer100g(
       idx,
       name,
-      grams,
+      estimatedGrams,
       cal100,
       p100,
       c100,
@@ -127,11 +171,12 @@ function normalizeRemoteItem(
     toSafeNum(raw.calories, proteinG * 4 + carbsG * 4 + fatsG * 9)
   );
 
-  const scaleTo100 = 100 / grams;
+  const scaleTo100 = 100 / estimatedGrams;
   return {
     id: makeAiItemId(idx),
     name,
-    grams,
+    grams: estimatedGrams,
+    estimatedGrams,
     calories,
     proteinG,
     carbsG,
@@ -161,9 +206,9 @@ export function recalculateAiItemForGrams(
 }
 
 /**
- * Compresses and resizes a captured/picked meal photo to max 1024px JPEG
- * before sending it to the AI Edge Function. Gracefully falls back if
- * native manipulation is unavailable (e.g. web/simulator edge cases).
+ * Compresses and resizes a captured/picked meal photo (or data URI) to max
+ * 1024px JPEG before sending it to the AI Edge Function. Gracefully falls back
+ * if native manipulation is unavailable (e.g. web/simulator edge cases).
  */
 export async function compressMealImageForAi(
   imageUri: string,
@@ -208,6 +253,13 @@ export async function compressMealImageForAi(
     };
   }
 
+  if (imageUri.startsWith('data:image/')) {
+    return {
+      uri: imageUri,
+      base64: stripDataUriPrefix(imageUri),
+    };
+  }
+
   // Last-resort placeholder payload so mock mode can still test smoothly
   return {
     uri: imageUri,
@@ -215,11 +267,40 @@ export async function compressMealImageForAi(
   };
 }
 
+async function ensureCompressedBase64(
+  base64OrUri: string,
+  skipCompression?: boolean
+): Promise<string> {
+  const trimmed = base64OrUri.trim();
+  if (!trimmed) return '';
+
+  if (skipCompression) {
+    return stripDataUriPrefix(trimmed);
+  }
+
+  if (isLocalOrDataUri(trimmed)) {
+    const fallback = trimmed.startsWith('data:image/')
+      ? stripDataUriPrefix(trimmed)
+      : null;
+    const compressed = await compressMealImageForAi(trimmed, fallback);
+    return compressed.base64;
+  }
+
+  const clean = stripDataUriPrefix(trimmed);
+  if (clean.length > AUTO_COMPRESS_BASE64_THRESHOLD) {
+    const dataUri = `data:image/jpeg;base64,${clean}`;
+    const compressed = await compressMealImageForAi(dataUri, clean);
+    return compressed.base64;
+  }
+
+  return clean;
+}
+
 function getMockAiMealResponse(): AiMealScanResult {
   return {
     isMock: true,
     summaryBg:
-      'Демо AI режим (EXPO_PUBLIC_AI_MEAL_ENDPOINT не е конфигуриран): примерно разпознато фитнес ястие.',
+      'Демо AI режим (EXPO_PUBLIC_AI_MEAL_ENDPOINT не е зададен): примерно фитнес ястие с реалистични макроси за локален тест.',
     items: [
       buildAiItemFromPer100g(
         0,
@@ -256,32 +337,57 @@ function getMockAiMealResponse(): AiMealScanResult {
 }
 
 /**
- * Analyzes a base64-encoded meal image via a Supabase Edge Function configured
- * in `EXPO_PUBLIC_AI_MEAL_ENDPOINT`. When no endpoint is configured yet,
- * returns a realistic Bulgarian mock response so Expo Go testing works smoothly.
+ * Analyzes a meal photo via the server-proxied Supabase Edge Function configured
+ * in `EXPO_PUBLIC_AI_MEAL_ENDPOINT`.
+ * - Never embeds AI provider API keys in the client.
+ * - Compresses/resizes oversized images automatically if needed.
+ * - Attaches the signed-in user's Supabase JWT session token when available.
+ * - Enforces the configurable daily AI scan limit with Bulgarian messaging.
+ * - Falls back to a clearly labeled Bulgarian demo/mock mode when no endpoint is set.
  */
 export async function analyzeMealPhotoWithAi(
-  base64Image: string
+  base64Image: string,
+  options?: AnalyzeMealOptions
 ): Promise<AiMealScanResult> {
-  const cleanBase64 = stripDataUriPrefix(base64Image);
+  const { aiScanUsage, dailyAiScanLimit, consumeAiScan } =
+    useFitnessStore.getState();
+  const quota = getTodayAiScanStats(aiScanUsage, dailyAiScanLimit);
+
+  if (quota.isLimitReached) {
+    throw new Error(
+      `Достигна дневния си лимит за AI сканиране (${quota.limit} от ${quota.limit} за днес). Лимитът се подновява автоматично утре — междувременно можеш да добавиш храна чрез Търсене или Баркод.`
+    );
+  }
+
+  const cleanBase64 = await ensureCompressedBase64(
+    base64Image,
+    options?.skipCompression
+  );
   if (!cleanBase64) {
     throw new Error('Липсват данни за изображението. Моля, опитай с друга снимка.');
   }
 
-  const endpoint = process.env.EXPO_PUBLIC_AI_MEAL_ENDPOINT?.trim();
-  if (!endpoint) {
-    await new Promise((resolve) => setTimeout(resolve, 900));
+  if (!isAiEndpointConfigured()) {
+    await new Promise((resolve) => setTimeout(resolve, 850));
+    consumeAiScan();
     return getMockAiMealResponse();
   }
 
-  const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  const endpoint = getAiMealEndpoint();
+  const accessToken = await getSupabaseAccessToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
   };
-  if (supabaseAnonKey) {
-    headers.Authorization = `Bearer ${supabaseAnonKey}`;
-    headers.apikey = supabaseAnonKey;
+
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  } else if (SUPABASE_ANON_KEY) {
+    headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
+  }
+
+  if (SUPABASE_ANON_KEY) {
+    headers.apikey = SUPABASE_ANON_KEY;
   }
 
   const controller = new AbortController();
@@ -299,19 +405,43 @@ export async function analyzeMealPhotoWithAi(
       signal: controller.signal,
     });
 
+    let payload: RemoteAiResponsePayload | null = null;
+    try {
+      payload = (await response.json()) as RemoteAiResponsePayload;
+    } catch {
+      payload = null;
+    }
+
     if (!response.ok) {
+      if (response.status === 401) {
+        throw new Error(
+          payload?.error ||
+            'Необходим е вход в облачния акаунт за използване на сървърния AI скенер.'
+        );
+      }
+      if (response.status === 429) {
+        throw new Error(
+          payload?.error ||
+            'Дневният лимит на AI услугата е достигнат. Опитай отново по-късно.'
+        );
+      }
+      if (response.status === 413) {
+        throw new Error(
+          'Снимката е твърде голяма за изпращане. Моля, опитай с друга снимка.'
+        );
+      }
       throw new Error(
-        `AI сървърът върна грешка (${response.status}). Опитай отново след малко.`
+        payload?.error ||
+          `AI сървърът върна грешка (${response.status}). Опитай отново след малко.`
       );
     }
 
-    const payload = (await response.json()) as RemoteAiResponsePayload;
     const rawList =
-      payload.items ??
-      payload.foods ??
-      payload.mealItems ??
-      payload.data?.items ??
-      payload.data?.foods ??
+      payload?.items ??
+      payload?.foods ??
+      payload?.mealItems ??
+      payload?.data?.items ??
+      payload?.data?.foods ??
       [];
 
     const normalized = rawList
@@ -324,13 +454,15 @@ export async function analyzeMealPhotoWithAi(
       );
     }
 
+    consumeAiScan();
+
     return {
       isMock: false,
       summaryBg:
-        payload.summaryBg ??
-        payload.summary ??
-        payload.data?.summaryBg ??
-        payload.data?.summary,
+        payload?.summaryBg ??
+        payload?.summary ??
+        payload?.data?.summaryBg ??
+        payload?.data?.summary,
       items: normalized,
     };
   } catch (err) {

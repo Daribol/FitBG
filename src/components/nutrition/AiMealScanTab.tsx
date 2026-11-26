@@ -17,9 +17,13 @@ import { roundMacro } from '../../data/foods';
 import {
   analyzeMealPhotoWithAi,
   compressMealImageForAi,
+  isAiEndpointConfigured,
   recalculateAiItemForGrams,
 } from '../../services/aiMealScanner';
-import { useFitnessStore } from '../../store/useFitnessStore';
+import {
+  getTodayAiScanStats,
+  useFitnessStore,
+} from '../../store/useFitnessStore';
 import { COLORS, RADIUS, SPACING } from '../../theme/colors';
 import type { AiRecognizedFoodItem, MealType } from '../../types/fitness';
 
@@ -66,6 +70,14 @@ export function AiMealScanTab({
   onFoodAdded,
 }: AiMealScanTabProps) {
   const addFoodLog = useFitnessStore((s) => s.addFoodLog);
+  const aiScanUsage = useFitnessStore((s) => s.aiScanUsage);
+  const dailyAiScanLimit = useFitnessStore((s) => s.dailyAiScanLimit);
+  const aiQuota = useMemo(
+    () => getTodayAiScanStats(aiScanUsage, dailyAiScanLimit),
+    [aiScanUsage, dailyAiScanLimit]
+  );
+  const endpointConfigured = isAiEndpointConfigured();
+
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
 
@@ -93,7 +105,9 @@ export function AiMealScanTab({
     try {
       const compressed = await compressMealImageForAi(uri, fallbackBase64);
       setPreviewUri(compressed.uri);
-      const scanResult = await analyzeMealPhotoWithAi(compressed.base64);
+      const scanResult = await analyzeMealPhotoWithAi(compressed.base64, {
+        skipCompression: true,
+      });
       setIsMockResult(scanResult.isMock);
       setSummaryNote(scanResult.summaryBg ?? null);
       setRows(scanResult.items.map(toEditableRow));
@@ -109,6 +123,12 @@ export function AiMealScanTab({
   };
 
   const handleOpenCamera = async () => {
+    if (aiQuota.isLimitReached) {
+      setErrorMessage(
+        `Дневният лимит за AI сканиране (${aiQuota.limit}/${aiQuota.limit}) е изчерпан за днес.`
+      );
+      return;
+    }
     setErrorMessage(null);
     if (!cameraPermission?.granted) {
       const perm = await requestCameraPermission();
@@ -146,6 +166,12 @@ export function AiMealScanTab({
   };
 
   const handlePickFromGallery = async () => {
+    if (aiQuota.isLimitReached) {
+      setErrorMessage(
+        `Дневният лимит за AI сканиране (${aiQuota.limit}/${aiQuota.limit}) е изчерпан за днес.`
+      );
+      return;
+    }
     setErrorMessage(null);
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -165,6 +191,12 @@ export function AiMealScanTab({
   };
 
   const handleDemoScan = async () => {
+    if (aiQuota.isLimitReached) {
+      setErrorMessage(
+        `Дневният лимит за AI сканиране (${aiQuota.limit}/${aiQuota.limit}) е изчерпан за днес.`
+      );
+      return;
+    }
     setShowLiveCamera(false);
     setPreviewUri(null);
     setAnalyzing(true);
@@ -172,7 +204,9 @@ export function AiMealScanTab({
     setRows([]);
 
     try {
-      const scanResult = await analyzeMealPhotoWithAi('demo-meal-photo-base64');
+      const scanResult = await analyzeMealPhotoWithAi('demo-meal-photo-base64', {
+        skipCompression: true,
+      });
       setIsMockResult(scanResult.isMock);
       setSummaryNote(scanResult.summaryBg ?? null);
       setRows(scanResult.items.map(toEditableRow));
@@ -245,6 +279,7 @@ export function AiMealScanTab({
       id,
       name: 'Допълнителна съставка',
       grams: 100,
+      estimatedGrams: 100,
       calories: 120,
       proteinG: 10,
       carbsG: 10,
@@ -311,6 +346,50 @@ export function AiMealScanTab({
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
+      {/* Daily AI Quota & Mode Status Bar */}
+      <View style={styles.quotaBar}>
+        <View
+          style={[
+            styles.quotaPill,
+            aiQuota.isLimitReached && styles.quotaPillExhausted,
+          ]}
+        >
+          <Ionicons
+            name={
+              aiQuota.isLimitReached
+                ? 'lock-closed-outline'
+                : 'flash-outline'
+            }
+            size={14}
+            color={aiQuota.isLimitReached ? COLORS.danger : COLORS.accent}
+          />
+          <Text
+            style={[
+              styles.quotaText,
+              aiQuota.isLimitReached && { color: COLORS.danger },
+            ]}
+          >
+            Оставащи днес: {aiQuota.remaining} от {aiQuota.limit}
+          </Text>
+        </View>
+
+        <View
+          style={[
+            styles.modeBadge,
+            !endpointConfigured && styles.modeBadgeMock,
+          ]}
+        >
+          <Text
+            style={[
+              styles.modeBadgeText,
+              !endpointConfigured && { color: COLORS.carbs },
+            ]}
+          >
+            {endpointConfigured ? 'Сървърен AI' : 'Демо режим'}
+          </Text>
+        </View>
+      </View>
+
       {/* Live Camera Viewfinder Mode */}
       {showLiveCamera ? (
         <View style={styles.cameraCard}>
@@ -375,11 +454,34 @@ export function AiMealScanTab({
             компресира автоматично и се анализира за калории и макроси.
           </Text>
 
+          {aiQuota.isLimitReached ? (
+            <View style={styles.limitReachedCard}>
+              <Ionicons
+                name="hourglass-outline"
+                size={20}
+                color={COLORS.danger}
+              />
+              <View style={styles.disclaimerTextCol}>
+                <Text style={styles.limitReachedTitle}>
+                  Дневният AI лимит е достигнат ({aiQuota.usedToday}/
+                  {aiQuota.limit})
+                </Text>
+                <Text style={styles.limitReachedBody}>
+                  Нови AI сканирания ще бъдат налични след полунощ. Можеш веднага
+                  да добавиш храна през „Търсене / Мои“ или „Баркод“, или да
+                  промениш дневния лимит от Настройки.
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
           <Pressable
             onPress={() => void handleOpenCamera()}
+            disabled={aiQuota.isLimitReached}
             style={({ pressed }) => [
               styles.primaryBtn,
-               styles.fullWidth,
+              styles.fullWidth,
+              aiQuota.isLimitReached && styles.primaryBtnDisabled,
               pressed && styles.btnPressed,
             ]}
           >
@@ -389,9 +491,11 @@ export function AiMealScanTab({
 
           <Pressable
             onPress={() => void handlePickFromGallery()}
+            disabled={aiQuota.isLimitReached}
             style={({ pressed }) => [
               styles.secondaryBtn,
               styles.fullWidth,
+              aiQuota.isLimitReached && styles.primaryBtnDisabled,
               pressed && styles.btnPressed,
             ]}
           >
@@ -401,8 +505,10 @@ export function AiMealScanTab({
 
           <Pressable
             onPress={() => void handleDemoScan()}
+            disabled={aiQuota.isLimitReached}
             style={({ pressed }) => [
               styles.demoLinkBtn,
+              aiQuota.isLimitReached && styles.primaryBtnDisabled,
               pressed && styles.btnPressed,
             ]}
           >
@@ -649,6 +755,70 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.xl,
     paddingBottom: SPACING.xxxl,
     gap: SPACING.md,
+  },
+  quotaBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  quotaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.accentMuted,
+    borderWidth: 1,
+    borderColor: COLORS.accentBorder,
+  },
+  quotaPillExhausted: {
+    backgroundColor: COLORS.dangerMuted,
+    borderColor: COLORS.danger,
+  },
+  quotaText: {
+    color: COLORS.accent,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  modeBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.proteinMuted,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+  },
+  modeBadgeMock: {
+    backgroundColor: COLORS.carbsMuted,
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+  },
+  modeBadgeText: {
+    color: COLORS.protein,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  limitReachedCard: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.sm,
+    backgroundColor: COLORS.dangerMuted,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.danger,
+    padding: SPACING.md,
+  },
+  limitReachedTitle: {
+    color: COLORS.danger,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  limitReachedBody: {
+    color: COLORS.text,
+    fontSize: 12,
+    lineHeight: 17,
   },
   cameraCard: {
     height: 360,

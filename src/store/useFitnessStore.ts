@@ -13,7 +13,7 @@ import {
 import type {
   ActiveWorkout,
   ActiveWorkoutSet,
-  WorkoutSummary,
+  AiScanUsage,
   DailyActivity,
   Exercise,
   FoodItem,
@@ -22,6 +22,7 @@ import type {
   UserProfile,
   WorkoutRoutine,
   WorkoutSession,
+  WorkoutSummary,
 } from '../types/fitness';
 import {
   calculateNutritionPlan,
@@ -29,6 +30,38 @@ import {
   getTodayDateKey,
 } from '../utils/nutritionCalculator';
 import { parseNumber } from '../utils/workoutStats';
+
+export function getConfiguredDailyAiScanLimit(): number {
+  const raw = process.env.EXPO_PUBLIC_DAILY_AI_SCAN_LIMIT?.trim();
+  if (raw) {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 100) {
+      return Math.round(parsed);
+    }
+  }
+  return 5;
+}
+
+export function getTodayAiScanStats(
+  usage: AiScanUsage | undefined,
+  dailyLimit: number
+): {
+  usedToday: number;
+  limit: number;
+  remaining: number;
+  isLimitReached: boolean;
+} {
+  const safeLimit = Math.max(1, Math.round(dailyLimit || getConfiguredDailyAiScanLimit()));
+  const today = getTodayDateKey();
+  const usedToday = usage && usage.date === today ? Math.max(0, usage.count) : 0;
+  const remaining = Math.max(0, safeLimit - usedToday);
+  return {
+    usedToday,
+    limit: safeLimit,
+    remaining,
+    isLimitReached: remaining <= 0,
+  };
+}
 
 export interface ManualGoalOverrideInput {
   dailyCalorieGoal: number;
@@ -42,17 +75,31 @@ export interface ProfileUpdateInput extends Partial<NutritionCalculationInput> {
   name?: string;
 }
 
+export interface CloudSyncMergePayload {
+  profile: UserProfile;
+  profileUpdatedAt: number;
+  workoutSessions: WorkoutSession[];
+  foodLogs: FoodLog[];
+  dailyActivities: Record<string, DailyActivity>;
+  clearedDeletedFoodLogIds?: string[];
+}
+
 interface FitnessState {
   _hasHydrated: boolean;
   profile: UserProfile;
+  profileUpdatedAt: number;
+  lastLocalMutationAt: number;
   exercises: Exercise[];
   routines: WorkoutRoutine[];
   workoutSessions: WorkoutSession[];
   activeWorkout: ActiveWorkout | null;
   foodLogs: FoodLog[];
+  deletedFoodLogIds: string[];
   customFoods: FoodItem[];
   barcodeFoods: Record<string, FoodItem>;
   dailyActivities: Record<string, DailyActivity>;
+  aiScanUsage: AiScanUsage;
+  dailyAiScanLimit: number;
 
   // Actions
   setHasHydrated: (hydrated: boolean) => void;
@@ -70,6 +117,11 @@ interface FitnessState {
     barcode: string,
     food: Omit<FoodItem, 'id' | 'barcode' | 'isCustom'>
   ) => FoodItem;
+
+  // AI meal scanner quota
+  consumeAiScan: () => boolean;
+  setDailyAiScanLimit: (limit: number) => void;
+  resetTodayAiScans: () => void;
 
   // Daily activity (steps & hydration)
   setTodaySteps: (steps: number) => void;
@@ -104,7 +156,9 @@ interface FitnessState {
   addRoutine: (routine: Omit<WorkoutRoutine, 'id' | 'isCustom'>) => void;
   removeRoutine: (id: string) => void;
 
-  // Utilities
+  // Cloud sync & utilities
+  applyCloudSyncMerge: (payload: CloudSyncMergePayload) => void;
+  clearLocalUserData: () => void;
   resetOnboarding: () => void;
   resetDemoData: () => void;
 }
@@ -157,23 +211,32 @@ export const useFitnessStore = create<FitnessState>()(
     (set, get) => ({
       _hasHydrated: false,
       profile: INITIAL_USER_PROFILE,
+      profileUpdatedAt: 0,
+      lastLocalMutationAt: 0,
       exercises: SEED_EXERCISES,
       routines: SEED_ROUTINES,
       workoutSessions: createSeedWorkoutSessions(),
       activeWorkout: null,
       foodLogs: createSeedFoodLogs(),
+      deletedFoodLogIds: [],
       customFoods: [],
       barcodeFoods: {},
       dailyActivities: createSeedDailyActivities(
         INITIAL_USER_PROFILE.dailyStepGoal,
         INITIAL_USER_PROFILE.weightKg
       ),
+      aiScanUsage: {
+        date: getTodayDateKey(),
+        count: 0,
+      },
+      dailyAiScanLimit: getConfiguredDailyAiScanLimit(),
 
       setHasHydrated: (hydrated) => set({ _hasHydrated: hydrated }),
 
       completeOnboarding: (input) => {
         const plan = calculateNutritionPlan(input);
         const today = getTodayDateKey();
+        const now = Date.now();
 
         set((state) => {
           const currentToday = getOrCreateTodayActivity(
@@ -183,6 +246,8 @@ export const useFitnessStore = create<FitnessState>()(
           );
 
           return {
+            profileUpdatedAt: now,
+            lastLocalMutationAt: now,
             profile: {
               ...state.profile,
               name: input.name?.trim() || state.profile.name || 'Атлет',
@@ -216,6 +281,7 @@ export const useFitnessStore = create<FitnessState>()(
       },
 
       updateProfile: (input, recalculateTargets = false) => {
+        const now = Date.now();
         set((state) => {
           const mergedProfile: UserProfile = {
             ...state.profile,
@@ -248,6 +314,8 @@ export const useFitnessStore = create<FitnessState>()(
           }
 
           return {
+            profileUpdatedAt: now,
+            lastLocalMutationAt: now,
             profile: mergedProfile,
             dailyActivities: {
               ...state.dailyActivities,
@@ -265,6 +333,7 @@ export const useFitnessStore = create<FitnessState>()(
       },
 
       overrideGoals: (goals) => {
+        const now = Date.now();
         set((state) => {
           const today = getTodayDateKey();
           const currentToday = getOrCreateTodayActivity(
@@ -274,6 +343,8 @@ export const useFitnessStore = create<FitnessState>()(
           );
 
           return {
+            profileUpdatedAt: now,
+            lastLocalMutationAt: now,
             profile: {
               ...state.profile,
               dailyCalorieGoal: Math.max(800, Math.round(goals.dailyCalorieGoal)),
@@ -311,14 +382,22 @@ export const useFitnessStore = create<FitnessState>()(
 
       addFoodLog: (log) => {
         const id = `food-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const now = Date.now();
         set((state) => ({
+          lastLocalMutationAt: now,
           foodLogs: [{ ...log, id }, ...state.foodLogs],
         }));
       },
 
       removeFoodLog: (id) => {
+        const now = Date.now();
         set((state) => ({
+          lastLocalMutationAt: now,
           foodLogs: state.foodLogs.filter((item) => item.id !== id),
+          deletedFoodLogIds: [
+            id,
+            ...state.deletedFoodLogIds.filter((existingId) => existingId !== id),
+          ].slice(0, 200),
         }));
       },
 
@@ -377,16 +456,51 @@ export const useFitnessStore = create<FitnessState>()(
         return created;
       },
 
+      consumeAiScan: () => {
+        const { aiScanUsage, dailyAiScanLimit } = get();
+        const stats = getTodayAiScanStats(aiScanUsage, dailyAiScanLimit);
+        if (stats.isLimitReached) {
+          return false;
+        }
+        const today = getTodayDateKey();
+        set({
+          aiScanUsage: {
+            date: today,
+            count: stats.usedToday + 1,
+          },
+        });
+        return true;
+      },
+
+      setDailyAiScanLimit: (limit) => {
+        const safeLimit = Math.min(50, Math.max(1, Math.round(limit)));
+        set({ dailyAiScanLimit: safeLimit });
+      },
+
+      resetTodayAiScans: () => {
+        set({
+          aiScanUsage: {
+            date: getTodayDateKey(),
+            count: 0,
+          },
+        });
+      },
+
       setTodaySteps: (steps) => {
         const safeSteps = Math.max(0, Math.round(steps));
         const today = getTodayDateKey();
+        const now = Date.now();
         set((state) => {
           const currentToday = getOrCreateTodayActivity(
             state.dailyActivities,
             state.profile.dailyStepGoal,
             state.profile.weightKg
           );
+          if (currentToday.steps === safeSteps) {
+            return state;
+          }
           return {
+            lastLocalMutationAt: now,
             dailyActivities: {
               ...state.dailyActivities,
               [today]: {
@@ -405,6 +519,7 @@ export const useFitnessStore = create<FitnessState>()(
 
       setDailyStepGoal: (goal) => {
         const safeGoal = Math.min(100000, Math.max(1000, Math.round(goal)));
+        const now = Date.now();
         set((state) => {
           const today = getTodayDateKey();
           const currentToday = getOrCreateTodayActivity(
@@ -413,6 +528,8 @@ export const useFitnessStore = create<FitnessState>()(
             state.profile.weightKg
           );
           return {
+            profileUpdatedAt: now,
+            lastLocalMutationAt: now,
             profile: { ...state.profile, dailyStepGoal: safeGoal },
             dailyActivities: {
               ...state.dailyActivities,
@@ -430,6 +547,7 @@ export const useFitnessStore = create<FitnessState>()(
 
       addWater: (deltaMl) => {
         const today = getTodayDateKey();
+        const now = Date.now();
         set((state) => {
           const currentToday = getOrCreateTodayActivity(
             state.dailyActivities,
@@ -438,6 +556,7 @@ export const useFitnessStore = create<FitnessState>()(
           );
           const nextWater = Math.max(0, currentToday.waterMl + deltaMl);
           return {
+            lastLocalMutationAt: now,
             dailyActivities: {
               ...state.dailyActivities,
               [today]: {
@@ -451,13 +570,17 @@ export const useFitnessStore = create<FitnessState>()(
 
       addWorkoutSession: (session) => {
         const id = `session-${Date.now()}`;
+        const now = Date.now();
         set((state) => ({
+          lastLocalMutationAt: now,
           workoutSessions: [{ ...session, id }, ...state.workoutSessions],
         }));
       },
 
       toggleSetCompleted: (sessionId, exerciseEntryId, setId) => {
+        const now = Date.now();
         set((state) => ({
+          lastLocalMutationAt: now,
           workoutSessions: state.workoutSessions.map((session) => {
             if (session.id !== sessionId) return session;
             return {
@@ -608,9 +731,10 @@ export const useFitnessStore = create<FitnessState>()(
 
         if (entries.length === 0) return null;
 
+        const now = Date.now();
         const durationMin = Math.max(
           1,
-          Math.round((Date.now() - activeWorkout.startedAt) / 60000)
+          Math.round((now - activeWorkout.startedAt) / 60000)
         );
         const setsCompleted = entries.reduce((n, e) => n + e.sets.length, 0);
         const totalVolumeKg = entries.reduce(
@@ -619,10 +743,11 @@ export const useFitnessStore = create<FitnessState>()(
         );
 
         set((state) => ({
+          lastLocalMutationAt: now,
           activeWorkout: null,
           workoutSessions: [
             {
-              id: `session-${Date.now()}`,
+              id: `session-${now}`,
               date: getTodayDateKey(),
               title: activeWorkout.title,
               durationMin,
@@ -659,8 +784,49 @@ export const useFitnessStore = create<FitnessState>()(
         }));
       },
 
+      applyCloudSyncMerge: (payload) => {
+        set((state) => {
+          const clearedSet = new Set(payload.clearedDeletedFoodLogIds ?? []);
+          return {
+            profile: payload.profile,
+            profileUpdatedAt: payload.profileUpdatedAt,
+            workoutSessions: payload.workoutSessions,
+            foodLogs: payload.foodLogs,
+            dailyActivities: payload.dailyActivities,
+            deletedFoodLogIds:
+              clearedSet.size > 0
+                ? state.deletedFoodLogIds.filter((id) => !clearedSet.has(id))
+                : state.deletedFoodLogIds,
+          };
+        });
+      },
+
+      clearLocalUserData: () => {
+        set({
+          profile: INITIAL_USER_PROFILE,
+          profileUpdatedAt: 0,
+          lastLocalMutationAt: 0,
+          exercises: SEED_EXERCISES,
+          routines: SEED_ROUTINES,
+          activeWorkout: null,
+          workoutSessions: [],
+          foodLogs: [],
+          deletedFoodLogIds: [],
+          customFoods: [],
+          barcodeFoods: {},
+          dailyActivities: {},
+          aiScanUsage: {
+            date: getTodayDateKey(),
+            count: 0,
+          },
+        });
+      },
+
       resetOnboarding: () => {
+        const now = Date.now();
         set((state) => ({
+          profileUpdatedAt: now,
+          lastLocalMutationAt: now,
           profile: {
             ...state.profile,
             onboardingCompleted: false,
@@ -669,12 +835,15 @@ export const useFitnessStore = create<FitnessState>()(
       },
 
       resetDemoData: () => {
+        const now = Date.now();
         set((state) => ({
+          lastLocalMutationAt: now,
           exercises: SEED_EXERCISES,
           routines: SEED_ROUTINES,
           activeWorkout: null,
           workoutSessions: createSeedWorkoutSessions(),
           foodLogs: createSeedFoodLogs(),
+          deletedFoodLogIds: [],
           dailyActivities: createSeedDailyActivities(
             state.profile.dailyStepGoal,
             state.profile.weightKg
@@ -705,13 +874,18 @@ export const useFitnessStore = create<FitnessState>()(
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (state) => ({
         profile: state.profile,
+        profileUpdatedAt: state.profileUpdatedAt,
+        lastLocalMutationAt: state.lastLocalMutationAt,
         routines: state.routines,
         workoutSessions: state.workoutSessions,
         activeWorkout: state.activeWorkout,
         foodLogs: state.foodLogs,
+        deletedFoodLogIds: state.deletedFoodLogIds,
         customFoods: state.customFoods,
         barcodeFoods: state.barcodeFoods,
         dailyActivities: state.dailyActivities,
+        aiScanUsage: state.aiScanUsage,
+        dailyAiScanLimit: state.dailyAiScanLimit,
       }),
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true);
