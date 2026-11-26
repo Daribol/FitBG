@@ -16,13 +16,10 @@ import {
   type AddFoodMode,
 } from '../../src/components/nutrition/AddFoodModal';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
+import { useTodayDate } from '../../src/hooks/useTodayDate';
 import { useFitnessStore } from '../../src/store/useFitnessStore';
 import { COLORS, RADIUS, SPACING } from '../../src/theme/colors';
 import type { FoodSource, MealType } from '../../src/types/fitness';
-import {
-  formatBulgarianDate,
-  getTodayDateKey,
-} from '../../src/utils/nutritionCalculator';
 
 const MEALS: {
   type: MealType;
@@ -75,8 +72,7 @@ export default function NutritionScreen() {
   const removeFoodLog = useFitnessStore((s) => s.removeFoodLog);
   const addWater = useFitnessStore((s) => s.addWater);
 
-  const todayKey = getTodayDateKey();
-  const todayFormatted = useMemo(() => formatBulgarianDate(new Date()), []);
+  const { todayKey, todayFormatted } = useTodayDate();
 
   const [modalVisible, setModalVisible] = useState(false);
   const [modalMeal, setModalMeal] = useState<MealType>('Обяд');
@@ -248,6 +244,30 @@ export default function NutritionScreen() {
             <Text style={styles.modeSub}>По снимка</Text>
           </Pressable>
         </View>
+
+        <Pressable
+          onPress={() => openModal(getSuggestedMealByHour(), 'combo')}
+          style={({ pressed }) => [
+            styles.comboEntryCard,
+            pressed && styles.btnPressed,
+          ]}
+          accessibilityLabel="Създай комбинирано хранене"
+        >
+          <View style={styles.comboEntryIconBox}>
+            <Ionicons name="layers-outline" size={20} color={COLORS.accent} />
+          </View>
+          <View style={styles.comboEntryTextWrap}>
+            <Text style={styles.comboEntryTitle}>Комбинирано хранене</Text>
+            <Text style={styles.comboEntrySub}>
+              Няколко храни в едно, напр. овесени ядки + протеин
+            </Text>
+          </View>
+          <Ionicons
+            name="chevron-forward"
+            size={18}
+            color={COLORS.textMuted}
+          />
+        </Pressable>
 
         {/* Water Intake Widget */}
         <View style={styles.waterCard}>
@@ -558,6 +578,38 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   modeSub: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  comboEntryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.accentBorder,
+    padding: SPACING.md,
+  },
+  comboEntryIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.accentMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  comboEntryTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  comboEntryTitle: {
+    color: COLORS.text,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  comboEntrySub: {
     color: COLORS.textMuted,
     fontSize: 11,
     fontWeight: '600',

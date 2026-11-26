@@ -15,9 +15,10 @@ import { COLORS, RADIUS, SPACING } from '../../theme/colors';
 import type { MealType } from '../../types/fitness';
 import { AiMealScanTab } from './AiMealScanTab';
 import { BarcodeScannerTab } from './BarcodeScannerTab';
+import { ComboMealTab } from './ComboMealTab';
 import { SearchFoodTab } from './SearchFoodTab';
 
-export type AddFoodMode = 'search' | 'barcode' | 'ai';
+export type AddFoodMode = 'search' | 'barcode' | 'ai' | 'combo';
 
 const MEALS: MealType[] = ['Закуска', 'Обяд', 'Вечеря', 'Снакс'];
 
@@ -26,9 +27,10 @@ const MODE_OPTIONS: {
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
 }[] = [
-  { key: 'search', label: 'Търсене / Мои', icon: 'search-outline' },
+  { key: 'search', label: 'Търсене', icon: 'search-outline' },
+  { key: 'combo', label: 'Комбо', icon: 'layers-outline' },
   { key: 'barcode', label: 'Баркод', icon: 'barcode-outline' },
-  { key: 'ai', label: 'AI Камера', icon: 'camera-outline' },
+  { key: 'ai', label: 'AI', icon: 'camera-outline' },
 ];
 
 interface AddFoodModalProps {
@@ -135,6 +137,14 @@ function AddFoodModalBody({
         <View style={styles.flex}>
           {activeMode === 'search' ? (
             <SearchFoodTab
+              selectedMeal={selectedMeal}
+              todayKey={todayKey}
+              onFoodAdded={onClose}
+            />
+          ) : null}
+
+          {activeMode === 'combo' ? (
+            <ComboMealTab
               selectedMeal={selectedMeal}
               todayKey={todayKey}
               onFoodAdded={onClose}
