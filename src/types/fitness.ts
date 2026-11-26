@@ -146,6 +146,16 @@ export interface WorkoutSummary {
   exercisesCount: number;
 }
 
+export interface FoodLogIngredient {
+  foodId: string;
+  name: string;
+  grams: number;
+  caloriesPer100g: number;
+  proteinPer100g: number;
+  carbsPer100g: number;
+  fatsPer100g: number;
+}
+
 export interface FoodLog {
   id: string;
   date: string; // YYYY-MM-DD
@@ -157,6 +167,10 @@ export interface FoodLog {
   fatsG: number;
   grams: number;
   source: FoodSource;
+  /** Stored when a meal is built or edited as multiple ingredients. */
+  ingredients?: FoodLogIngredient[];
+  /** Epoch ms of last local create/edit for conflict-free cloud sync. */
+  updatedAt?: number;
 }
 
 export type FoodCategoryBg =

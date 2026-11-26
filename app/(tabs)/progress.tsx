@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ScreenHeader } from '../../src/components/ScreenHeader';
+import { useTodayDate } from '../../src/hooks/useTodayDate';
 import { useFitnessStore } from '../../src/store/useFitnessStore';
 import { COLORS, RADIUS, SPACING } from '../../src/theme/colors';
 import {
@@ -21,6 +22,7 @@ export default function ProgressScreen() {
   const profile = useFitnessStore((s) => s.profile);
   const dailyActivities = useFitnessStore((s) => s.dailyActivities);
   const workoutSessions = useFitnessStore((s) => s.workoutSessions);
+  const { todayKey } = useTodayDate();
 
   const computedPlan = useMemo(
     () =>
@@ -38,7 +40,7 @@ export default function ProgressScreen() {
   const last7Days = useMemo(() => {
     const items = [];
     for (let offset = -6; offset <= 0; offset += 1) {
-      const dateKey = getDateKeyOffset(offset);
+      const dateKey = getDateKeyOffset(offset, todayKey);
       const entry = dailyActivities[dateKey];
       items.push({
         dateKey,
@@ -50,7 +52,7 @@ export default function ProgressScreen() {
       });
     }
     return items;
-  }, [dailyActivities, profile.dailyStepGoal, profile.weightKg]);
+  }, [dailyActivities, profile.dailyStepGoal, profile.weightKg, todayKey]);
 
   const exercises = useFitnessStore((s) => s.exercises);
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | null>(null);

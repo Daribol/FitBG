@@ -73,8 +73,8 @@ export function AiMealScanTab({
   const aiScanUsage = useFitnessStore((s) => s.aiScanUsage);
   const dailyAiScanLimit = useFitnessStore((s) => s.dailyAiScanLimit);
   const aiQuota = useMemo(
-    () => getTodayAiScanStats(aiScanUsage, dailyAiScanLimit),
-    [aiScanUsage, dailyAiScanLimit]
+    () => getTodayAiScanStats(aiScanUsage, dailyAiScanLimit, todayKey),
+    [aiScanUsage, dailyAiScanLimit, todayKey]
   );
   const endpointConfigured = isAiEndpointConfigured();
 

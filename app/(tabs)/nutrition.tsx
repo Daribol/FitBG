@@ -15,11 +15,12 @@ import {
   AddFoodModal,
   type AddFoodMode,
 } from '../../src/components/nutrition/AddFoodModal';
+import { EditFoodLogModal } from '../../src/components/nutrition/EditFoodLogModal';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
 import { useTodayDate } from '../../src/hooks/useTodayDate';
 import { useFitnessStore } from '../../src/store/useFitnessStore';
 import { COLORS, RADIUS, SPACING } from '../../src/theme/colors';
-import type { FoodSource, MealType } from '../../src/types/fitness';
+import type { FoodLog, FoodSource, MealType } from '../../src/types/fitness';
 
 const MEALS: {
   type: MealType;
@@ -77,6 +78,7 @@ export default function NutritionScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const [modalMeal, setModalMeal] = useState<MealType>('Обяд');
   const [modalMode, setModalMode] = useState<AddFoodMode>('search');
+  const [editingLog, setEditingLog] = useState<FoodLog | null>(null);
 
   const todaysLogs = useMemo(
     () => foodLogs.filter((item) => item.date === todayKey),
@@ -393,10 +395,26 @@ export default function NutritionScreen() {
               ) : (
                 <View style={styles.mealItemsList}>
                   {mealItems.map((item) => {
-                    const src = SOURCE_META[item.source];
+                    const isCombo = Boolean(
+                      item.ingredients && item.ingredients.length > 0
+                    );
+                    const src = isCombo
+                      ? {
+                          label: `Комбо · ${item.ingredients?.length ?? 0}`,
+                          color: COLORS.accent,
+                          bg: COLORS.accentMuted,
+                        }
+                      : SOURCE_META[item.source];
                     return (
                       <View key={item.id} style={styles.foodRow}>
-                        <View style={styles.foodInfo}>
+                        <Pressable
+                          onPress={() => setEditingLog(item)}
+                          style={({ pressed }) => [
+                            styles.foodInfo,
+                            pressed && styles.btnPressed,
+                          ]}
+                          accessibilityLabel={`Редактирай ${item.name}`}
+                        >
                           <View style={styles.foodNameRow}>
                             <Text style={styles.foodName} numberOfLines={1}>
                               {item.name}
@@ -423,13 +441,35 @@ export default function NutritionScreen() {
                             {Math.round(item.carbsG)}г · М{' '}
                             {Math.round(item.fatsG)}г
                           </Text>
-                        </View>
+
+                          {isCombo && item.ingredients ? (
+                            <Text
+                              style={styles.foodIngredientsHint}
+                              numberOfLines={1}
+                            >
+                              {item.ingredients
+                                .map((ing) => `${ing.name.split('(')[0].trim()} ${ing.grams}г`)
+                                .join(' · ')}
+                            </Text>
+                          ) : null}
+                        </Pressable>
 
                         <View style={styles.foodRight}>
-                          <Text style={styles.foodKcal}>
-                            {Math.round(item.calories)}
-                            <Text style={styles.foodKcalUnit}> kcal</Text>
-                          </Text>
+                          <Pressable
+                            onPress={() => setEditingLog(item)}
+                            hitSlop={6}
+                            style={styles.kcalEditWrap}
+                          >
+                            <Text style={styles.foodKcal}>
+                              {Math.round(item.calories)}
+                              <Text style={styles.foodKcalUnit}> kcal</Text>
+                            </Text>
+                            <Ionicons
+                              name="create-outline"
+                              size={15}
+                              color={COLORS.textSecondary}
+                            />
+                          </Pressable>
                           <Pressable
                             onPress={() => removeFoodLog(item.id)}
                             hitSlop={8}
@@ -459,6 +499,11 @@ export default function NutritionScreen() {
         initialMode={modalMode}
         todayKey={todayKey}
         onClose={() => setModalVisible(false)}
+      />
+
+      <EditFoodLogModal
+        log={editingLog}
+        onClose={() => setEditingLog(null)}
       />
     </SafeAreaView>
   );
@@ -819,10 +864,19 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontSize: 12,
   },
+  foodIngredientsHint: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+  },
   foodRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
+  },
+  kcalEditWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   foodKcal: {
     color: COLORS.accent,

@@ -5,6 +5,7 @@ import type {
   DailyActivity,
   FitnessGoal,
   FoodLog,
+  FoodLogIngredient,
   FoodSource,
   Gender,
   MealType,
@@ -59,6 +60,7 @@ interface FoodLogRow {
   fats_g: number;
   grams: number;
   source: FoodSource;
+  ingredients?: FoodLogIngredient[] | null;
   updated_at?: string;
 }
 
@@ -221,10 +223,15 @@ function foodLogToRow(userId: string, log: FoodLog): FoodLogRow {
     fats_g: Math.max(0, Number(log.fatsG)),
     grams: Math.max(1, Math.round(log.grams)),
     source: log.source,
+    ingredients:
+      Array.isArray(log.ingredients) && log.ingredients.length > 0
+        ? log.ingredients
+        : null,
   };
 }
 
 function rowToFoodLog(row: FoodLogRow): FoodLog {
+  const updatedMs = row.updated_at ? Date.parse(row.updated_at) || undefined : undefined;
   return {
     id: row.id,
     date: String(row.date),
@@ -236,6 +243,11 @@ function rowToFoodLog(row: FoodLogRow): FoodLog {
     fatsG: Number(row.fats_g),
     grams: Number(row.grams),
     source: row.source,
+    ingredients:
+      Array.isArray(row.ingredients) && row.ingredients.length > 0
+        ? row.ingredients
+        : undefined,
+    updatedAt: updatedMs,
   };
 }
 
@@ -415,6 +427,14 @@ export async function syncFitnessDataWithCloud(
         hasRemoteNonSeedFoods &&
         lf.id.startsWith('food-seed-') &&
         !foodMap.has(lf.id)
+      ) {
+        continue;
+      }
+      const existing = foodMap.get(lf.id);
+      if (
+        existing?.updatedAt &&
+        lf.updatedAt &&
+        existing.updatedAt > lf.updatedAt
       ) {
         continue;
       }

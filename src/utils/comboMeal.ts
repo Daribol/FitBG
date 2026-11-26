@@ -1,5 +1,5 @@
 import { roundMacro } from '../data/foods';
-import type { FoodItem } from '../types/fitness';
+import type { FoodItem, FoodLog, FoodLogIngredient } from '../types/fitness';
 
 /** One ingredient row of a combined meal (macros are stored per 100 g). */
 export interface ComboIngredient {
@@ -143,3 +143,76 @@ export function buildComboName(
   if (joined.length <= MAX_COMBO_NAME_LENGTH) return joined;
   return `${joined.slice(0, MAX_COMBO_NAME_LENGTH - 1).trimEnd()}…`;
 }
+
+/** Serializes editable ingredient rows into persisted `FoodLogIngredient[]` snapshots. */
+export function toFoodLogIngredients(
+  ingredients: ComboIngredient[]
+): FoodLogIngredient[] {
+  return ingredients
+    .map((item) => ({
+      foodId: item.foodId,
+      name: item.name,
+      grams: Math.round(parseGrams(item.gramsText) * 10) / 10,
+      caloriesPer100g: item.caloriesPer100g,
+      proteinPer100g: item.proteinPer100g,
+      carbsPer100g: item.carbsPer100g,
+      fatsPer100g: item.fatsPer100g,
+    }))
+    .filter((item) => item.grams > 0);
+}
+
+/** Hydrates persisted `FoodLogIngredient[]` back into editable `ComboIngredient[]` rows. */
+export function fromFoodLogIngredients(
+  snapshots: FoodLogIngredient[]
+): ComboIngredient[] {
+  return snapshots.map((item, idx) => ({
+    rowId: `edit-ing-${idx + 1}`,
+    foodId: item.foodId,
+    name: item.name,
+    gramsText: String(item.grams),
+    caloriesPer100g: item.caloriesPer100g,
+    proteinPer100g: item.proteinPer100g,
+    carbsPer100g: item.carbsPer100g,
+    fatsPer100g: item.fatsPer100g,
+  }));
+}
+
+/** Converts an existing single-item `FoodLog` into an initial `ComboIngredient` so extra ingredients can be added. */
+export function foodLogToSingleIngredient(
+  log: Pick<
+    FoodLog,
+    'id' | 'name' | 'grams' | 'calories' | 'proteinG' | 'carbsG' | 'fatsG'
+  >,
+  rowId = 'edit-ing-1'
+): ComboIngredient {
+  const safeGrams = log.grams > 0 ? log.grams : 100;
+  const scaleTo100 = 100 / safeGrams;
+  return {
+    rowId,
+    foodId: `from-log-${log.id}`,
+    name: log.name,
+    gramsText: String(safeGrams),
+    caloriesPer100g: Math.round(log.calories * scaleTo100 * 10) / 10,
+    proteinPer100g: Math.round(log.proteinG * scaleTo100 * 100) / 100,
+    carbsPer100g: Math.round(log.carbsG * scaleTo100 * 100) / 100,
+    fatsPer100g: Math.round(log.fatsG * scaleTo100 * 100) / 100,
+  };
+}
+
+/** Proportionally scales a single `FoodLog`'s calories and macros to `nextGrams`. */
+export function scaleSingleFoodMacros(
+  baseline: Pick<FoodLog, 'grams' | 'calories' | 'proteinG' | 'carbsG' | 'fatsG'>,
+  nextGrams: number
+): ComboMacros {
+  const safeNext = Math.max(0, Math.min(nextGrams, MAX_COMBO_INGREDIENT_GRAMS));
+  const baseGrams = baseline.grams > 0 ? baseline.grams : 100;
+  const ratio = safeNext / baseGrams;
+  return {
+    grams: Math.round(safeNext),
+    calories: Math.round(Math.max(0, baseline.calories * ratio)),
+    proteinG: roundMacro(baseline.proteinG * ratio),
+    carbsG: roundMacro(baseline.carbsG * ratio),
+    fatsG: roundMacro(baseline.fatsG * ratio),
+  };
+}
+

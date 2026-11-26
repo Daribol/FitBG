@@ -158,10 +158,13 @@ create table if not exists public.food_logs (
   fats_g numeric(6, 1) not null default 0 check (fats_g >= 0),
   grams integer not null default 100 check (grams >= 1),
   source text not null default 'manual' check (source in ('manual', 'barcode', 'ai_photo')),
+  ingredients jsonb,
   updated_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
   primary key (user_id, id)
 );
+
+alter table public.food_logs add column if not exists ingredients jsonb;
 
 create index if not exists idx_food_logs_user_date
   on public.food_logs (user_id, date desc);

@@ -362,8 +362,17 @@ export function getTodayDateKey(): string {
   return `${year}-${month}-${day}`;
 }
 
-export function getDateKeyOffset(daysOffset: number): string {
-  const date = new Date();
+export function getDateKeyOffset(
+  daysOffset: number,
+  baseDateKey?: string
+): string {
+  let date = new Date();
+  if (baseDateKey) {
+    const [y, m, d] = baseDateKey.split('-').map(Number);
+    if (y && m && d) {
+      date = new Date(y, m - 1, d, 12, 0, 0);
+    }
+  }
   date.setDate(date.getDate() + daysOffset);
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');

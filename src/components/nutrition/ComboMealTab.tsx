@@ -21,6 +21,7 @@ import {
   getIngredientMacros,
   MAX_COMBO_NAME_LENGTH,
   parseGrams,
+  toFoodLogIngredients,
   type ComboIngredient,
 } from '../../utils/comboMeal';
 
@@ -132,6 +133,7 @@ export function ComboMealTab({
       carbsG: totals.carbsG,
       fatsG: totals.fatsG,
       source: 'manual',
+      ingredients: toFoodLogIngredients(ingredients),
     });
 
     onFoodAdded();

@@ -44,7 +44,8 @@ export function getConfiguredDailyAiScanLimit(): number {
 
 export function getTodayAiScanStats(
   usage: AiScanUsage | undefined,
-  dailyLimit: number
+  dailyLimit: number,
+  todayKeyOverride?: string
 ): {
   usedToday: number;
   limit: number;
@@ -52,7 +53,7 @@ export function getTodayAiScanStats(
   isLimitReached: boolean;
 } {
   const safeLimit = Math.max(1, Math.round(dailyLimit || getConfiguredDailyAiScanLimit()));
-  const today = getTodayDateKey();
+  const today = todayKeyOverride ?? getTodayDateKey();
   const usedToday = usage && usage.date === today ? Math.max(0, usage.count) : 0;
   const remaining = Math.max(0, safeLimit - usedToday);
   return {
@@ -110,6 +111,10 @@ interface FitnessState {
 
   // Food & nutrition
   addFoodLog: (log: Omit<FoodLog, 'id'>) => void;
+  updateFoodLog: (
+    id: string,
+    updates: Partial<Omit<FoodLog, 'id'>>
+  ) => void;
   removeFoodLog: (id: string) => void;
   addCustomFood: (food: Omit<FoodItem, 'id' | 'isCustom'>) => FoodItem;
   removeCustomFood: (id: string) => void;
@@ -385,7 +390,17 @@ export const useFitnessStore = create<FitnessState>()(
         const now = Date.now();
         set((state) => ({
           lastLocalMutationAt: now,
-          foodLogs: [{ ...log, id }, ...state.foodLogs],
+          foodLogs: [{ ...log, id, updatedAt: now }, ...state.foodLogs],
+        }));
+      },
+
+      updateFoodLog: (id, updates) => {
+        const now = Date.now();
+        set((state) => ({
+          lastLocalMutationAt: now,
+          foodLogs: state.foodLogs.map((item) =>
+            item.id === id ? { ...item, ...updates, id, updatedAt: now } : item
+          ),
         }));
       },
 
