@@ -14,7 +14,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CircularProgress } from '../../src/components/CircularProgress';
 import { MacroProgressBar } from '../../src/components/MacroProgressBar';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
-import { useStepCounter } from '../../src/hooks/useStepCounter';
+import {
+  useStepCounter,
+  type HealthConnectUiState,
+  type StepSensorStatus,
+  type StepSource,
+} from '../../src/hooks/useStepCounter';
 import { useFitnessStore } from '../../src/store/useFitnessStore';
 import { COLORS, RADIUS, SPACING } from '../../src/theme/colors';
 import {
@@ -26,6 +31,29 @@ import {
   getTodayDateKey,
 } from '../../src/utils/nutritionCalculator';
 import { getSessionSetCount, getSessionVolume } from '../../src/utils/workoutStats';
+
+function getStepCaption(
+  status: StepSensorStatus,
+  source: StepSource,
+  healthConnect: HealthConnectUiState
+): string {
+  if (source === 'health_connect') {
+    return '● Синхронизирано с Health Connect — броят крачки се отчита през целия ден.';
+  }
+  if (source === 'pedometer') {
+    return healthConnect === 'no_data'
+      ? '● Health Connect е свързан, но няма приложение, което да записва крачки (Google Fit, Samsung Health, Fitbit…). Засега сензорът отчита само при отворено приложение.'
+      : '● Сензорът отчита в реално време, но само докато приложението е отворено.';
+  }
+  switch (status) {
+    case 'checking':
+      return 'Проверка на сензора…';
+    case 'denied':
+      return 'Няма разрешение за физическа активност — използвайте +500 или разрешете достъп в настройките.';
+    default:
+      return 'Сензорът не е наличен (Expo Go / емулатор) — ползвайте ръчно +500.';
+  }
+}
 
 export default function TodayScreen() {
   const profile = useFitnessStore((s) => s.profile);
@@ -39,7 +67,13 @@ export default function TodayScreen() {
   const setDailyStepGoal = useFitnessStore((s) => s.setDailyStepGoal);
   const addWater = useFitnessStore((s) => s.addWater);
 
-  const { status: sensorStatus, retry: retrySensor } = useStepCounter();
+  const {
+    status: sensorStatus,
+    source: stepSource,
+    healthConnect,
+    retry: retrySensor,
+    connectHealthConnect,
+  } = useStepCounter();
 
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState('');
@@ -291,13 +325,15 @@ export default function TodayScreen() {
             </View>
           ) : (
             <View style={styles.goalEditRow}>
-              <Pressable
-                onPress={() => addTodaySteps(500)}
-                style={({ pressed }) => [styles.quickStepBtn, pressed && styles.btnPressed]}
-              >
-                <Ionicons name="add" size={16} color={COLORS.accentText} />
-                <Text style={styles.quickStepBtnText}>+500 крачки</Text>
-              </Pressable>
+              {stepSource !== 'health_connect' ? (
+                <Pressable
+                  onPress={() => addTodaySteps(500)}
+                  style={({ pressed }) => [styles.quickStepBtn, pressed && styles.btnPressed]}
+                >
+                  <Ionicons name="add" size={16} color={COLORS.accentText} />
+                  <Text style={styles.quickStepBtnText}>+500 крачки</Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 onPress={() => {
                   setGoalDraft(String(profile.dailyStepGoal));
@@ -307,25 +343,34 @@ export default function TodayScreen() {
               >
                 <Ionicons name="create-outline" size={18} color={COLORS.textSecondary} />
               </Pressable>
-              <Pressable
-                onPress={() => setTodaySteps(Math.max(0, todayActivity.steps - 500))}
-                style={styles.goalCancelBtn}
-              >
-                <Ionicons name="remove" size={18} color={COLORS.textSecondary} />
-              </Pressable>
+              {stepSource !== 'health_connect' ? (
+                <Pressable
+                  onPress={() => setTodaySteps(Math.max(0, todayActivity.steps - 500))}
+                  style={styles.goalCancelBtn}
+                >
+                  <Ionicons name="remove" size={18} color={COLORS.textSecondary} />
+                </Pressable>
+              ) : null}
             </View>
           )}
 
           <Text style={styles.helperCaption}>
-            {sensorStatus === 'live'
-              ? '● Сензорът отчита в реално време'
-              : sensorStatus === 'checking'
-                ? 'Проверка на сензора…'
-                : sensorStatus === 'denied'
-                  ? 'Няма разрешение за физическа активност — използвайте +500 или разрешете достъп в настройките.'
-                  : 'Сензорът не е наличен (Expo Go / емулатор) — ползвайте ръчно +500.'}{' '}
-            Тегло {profile.weightKg} кг.
+            {getStepCaption(sensorStatus, stepSource, healthConnect)} Тегло{' '}
+            {profile.weightKg} кг.
           </Text>
+          {healthConnect === 'permission_needed' ||
+          healthConnect === 'unavailable' ||
+          healthConnect === 'update_required' ? (
+            <Pressable onPress={() => void connectHealthConnect()}>
+              <Text style={styles.cardLink}>
+                {healthConnect === 'permission_needed'
+                  ? 'Свържи Health Connect (целодневно броене)'
+                  : healthConnect === 'unavailable'
+                    ? 'Инсталирай Health Connect'
+                    : 'Обнови Health Connect'}
+              </Text>
+            </Pressable>
+          ) : null}
           {sensorStatus === 'denied' || sensorStatus === 'unavailable' ? (
             <Pressable onPress={() => void retrySensor()}>
               <Text style={styles.cardLink}>Опитай отново</Text>
