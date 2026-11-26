@@ -28,9 +28,13 @@
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.ACTIVITY_RECOGNITION",
+        "android.permission.health.READ_STEPS",
+        "android.permission.CAMERA",
+        "android.permission.ACTIVITY_RECOGNITION",
         "android.permission.health.READ_STEPS"
       ],
       "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
         "android.permission.RECORD_AUDIO"
       ],
       "predictiveBackGestureEnabled": false
@@ -83,6 +87,12 @@
         "projectId": "5655aadd-5a29-443f-b093-c7bf7dc42a39"
       }
     },
-    "owner": "daribol"
+    "owner": "daribol",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/5655aadd-5a29-443f-b093-c7bf7dc42a39"
+    }
   }
 }

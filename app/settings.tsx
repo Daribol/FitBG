@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import * as Updates from 'expo-updates';
 import React, { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -76,6 +78,7 @@ export default function SettingsScreen() {
     Boolean(profile.isManualGoalOverride)
   );
   const [savedFeedback, setSavedFeedback] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState<boolean>(false);
 
   const recommendedPlan = useMemo(
     () =>
@@ -159,6 +162,50 @@ export default function SettingsScreen() {
         },
       ]
     );
+  };
+
+  const handleCheckForUpdate = async () => {
+    if (Platform.OS === 'web' || !Updates.isEnabled) {
+      Alert.alert(
+        'Обновяване по въздуха (OTA)',
+        'Автоматичните обновления работят в самостоятелния .apk билд на телефона.'
+      );
+      return;
+    }
+
+    setCheckingUpdate(true);
+    try {
+      const check = await Updates.checkForUpdateAsync();
+      if (!check.isAvailable) {
+        Alert.alert(
+          'Няма нови обновления',
+          'Използвате последната налична версия на FitBG.'
+        );
+        return;
+      }
+
+      await Updates.fetchUpdateAsync();
+      Alert.alert(
+        'Налично е обновление',
+        'Новата версия е изтеглена. Рестартиране за прилагане на промените?',
+        [
+          { text: 'По-късно', style: 'cancel' },
+          {
+            text: 'Рестартирай сега',
+            onPress: () => {
+              void Updates.reloadAsync();
+            },
+          },
+        ]
+      );
+    } catch {
+      Alert.alert(
+        'Грешка при проверка',
+        'Неуспешна връзка със сървъра за обновления. Проверете интернета си и опитайте пак.'
+      );
+    } finally {
+      setCheckingUpdate(false);
+    }
   };
 
   return (
@@ -529,6 +576,36 @@ export default function SettingsScreen() {
                 onChange={setAiLimitDraft}
                 helperText={`Използвани днес: ${aiStats.usedToday} от ${aiStats.limit}`}
               />
+
+              <View style={styles.divider} />
+
+              <Pressable
+                onPress={() => void handleCheckForUpdate()}
+                disabled={checkingUpdate}
+                style={styles.utilityRow}
+              >
+                <View style={styles.utilityLeft}>
+                  <Ionicons
+                    name="cloud-download-outline"
+                    size={19}
+                    color={COLORS.steps}
+                  />
+                  <Text style={styles.utilityText}>
+                    {checkingUpdate
+                      ? 'Проверка за обновление…'
+                      : 'Провери за обновление (OTA)'}
+                  </Text>
+                </View>
+                {checkingUpdate ? (
+                  <ActivityIndicator size="small" color={COLORS.steps} />
+                ) : (
+                  <Ionicons
+                    name="chevron-forward"
+                    size={18}
+                    color={COLORS.textMuted}
+                  />
+                )}
+              </Pressable>
 
               <View style={styles.divider} />
 
