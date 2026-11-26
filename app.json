@@ -9,15 +9,30 @@
     "userInterfaceStyle": "dark",
     "backgroundColor": "#090B0E",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "FitBG използва камерата за сканиране на баркодове на хранителни продукти и за заснемане на ястия с цел AI оценка на калории и макронутриенти.",
+        "NSPhotoLibraryUsageDescription": "FitBG използва достъп до фотогалерията, за да изберете снимка на ястие за AI анализ на калории и макронутриенти.",
+        "NSMotionUsageDescription": "FitBG използва сензора за движение и физическа активност, за да отчита дневните ви крачки и приблизително изгорените калории от ходене."
+      }
     },
     "android": {
+      "package": "com.fitbg.app",
       "adaptiveIcon": {
         "backgroundColor": "#090B0E",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.ACTIVITY_RECOGNITION",
+        "android.permission.health.READ_STEPS"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
       "predictiveBackGestureEnabled": false
     },
     "web": {
@@ -28,13 +43,14 @@
       [
         "expo-sensors",
         {
-          "motionPermission": "Разрешете достъп до физическата активност за отчитане на крачките."
+          "motionPermission": "FitBG използва сензора за движение и физическа активност, за да отчита дневните ви крачки и приблизително изгорените калории от ходене."
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Разрешете достъп до камерата за сканиране на баркодове и заснемане на храна.",
+          "cameraPermission": "FitBG използва камерата за сканиране на баркодове на хранителни продукти и за заснемане на ястия с цел AI оценка на калории и макронутриенти.",
+          "microphonePermission": false,
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
         }
@@ -42,11 +58,31 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Разрешете достъп до галерията за избор на снимки на ястия за AI анализ.",
-          "cameraPermission": "Разрешете достъп до камерата за заснемане на ястия за AI анализ.",
+          "photosPermission": "FitBG използва достъп до фотогалерията, за да изберете снимка на ястие за AI анализ на калории и макронутриенти.",
+          "cameraPermission": "FitBG използва камерата за сканиране на баркодове на хранителни продукти и за заснемане на ястия с цел AI оценка на калории и макронутриенти.",
           "microphonePermission": false
         }
+      ],
+      "react-native-health-connect",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
+        }
       ]
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "5655aadd-5a29-443f-b093-c7bf7dc42a39"
+      }
+    },
+    "owner": "daribol"
   }
 }
