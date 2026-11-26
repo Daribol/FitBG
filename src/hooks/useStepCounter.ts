@@ -131,8 +131,9 @@ export function useStepCounter() {
       }
 
       // iOS can report the full day; Android only counts from subscription onwards.
+      const baseDateKey = getTodayDateKey();
       let base =
-        useFitnessStore.getState().dailyActivities[getTodayDateKey()]?.steps ?? 0;
+        useFitnessStore.getState().dailyActivities[baseDateKey]?.steps ?? 0;
       if (Platform.OS === 'ios') {
         try {
           const startOfDay = new Date();
@@ -150,6 +151,12 @@ export function useStepCounter() {
       // first event as the session baseline avoids adding a phantom step on every open.
       let sessionStart: number | null = null;
       pedometerSubRef.current = Pedometer.watchStepCount((result) => {
+        // The day rolled over while the app stayed open: re-base on the new day so
+        // yesterday's steps are not carried into today's counter.
+        if (getTodayDateKey() !== baseDateKey) {
+          restartRef.current();
+          return;
+        }
         if (sessionStart === null) {
           sessionStart = result.steps;
           return;

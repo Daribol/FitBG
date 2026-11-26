@@ -20,15 +20,14 @@ import {
   type StepSensorStatus,
   type StepSource,
 } from '../../src/hooks/useStepCounter';
+import { useTodayDate } from '../../src/hooks/useTodayDate';
 import { useFitnessStore } from '../../src/store/useFitnessStore';
 import { COLORS, RADIUS, SPACING } from '../../src/theme/colors';
 import {
   calculateRemainingCalories,
   calculateStepCalories,
   calculateStepDistanceKm,
-  formatBulgarianDate,
   getGoalLabel,
-  getTodayDateKey,
 } from '../../src/utils/nutritionCalculator';
 import { getSessionSetCount, getSessionVolume } from '../../src/utils/workoutStats';
 
@@ -78,8 +77,7 @@ export default function TodayScreen() {
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState('');
 
-  const todayKey = getTodayDateKey();
-  const todayFormatted = useMemo(() => formatBulgarianDate(new Date()), []);
+  const { todayKey, todayFormatted } = useTodayDate();
 
   const todayNutrition = useMemo(() => {
     const todaysLogs = foodLogs.filter((item) => item.date === todayKey);
