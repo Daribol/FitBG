@@ -367,7 +367,11 @@ export async function analyzeMealPhotoWithAi(
     throw new Error('Липсват данни за изображението. Моля, опитай с друга снимка.');
   }
 
-  if (!isAiEndpointConfigured()) {
+  if (
+    !isAiEndpointConfigured() ||
+    cleanBase64 === 'demo-meal-photo-base64' ||
+    cleanBase64 === 'mock-image-payload'
+  ) {
     await new Promise((resolve) => setTimeout(resolve, 850));
     consumeAiScan();
     return getMockAiMealResponse();
@@ -391,7 +395,7 @@ export async function analyzeMealPhotoWithAi(
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 25000);
+  const timeoutId = setTimeout(() => controller.abort(), 35000);
 
   try {
     const response = await fetch(endpoint, {

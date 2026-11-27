@@ -25,7 +25,12 @@ import {
   useFitnessStore,
 } from '../../store/useFitnessStore';
 import { COLORS, RADIUS, SPACING } from '../../theme/colors';
-import type { AiRecognizedFoodItem, MealType } from '../../types/fitness';
+import type {
+  AiRecognizedFoodItem,
+  FoodLogIngredient,
+  MealType,
+} from '../../types/fitness';
+import { buildComboName, MAX_COMBO_NAME_LENGTH } from '../../utils/comboMeal';
 
 interface AiMealScanTabProps {
   selectedMeal: MealType;
@@ -110,7 +115,14 @@ export function AiMealScanTab({
       });
       setIsMockResult(scanResult.isMock);
       setSummaryNote(scanResult.summaryBg ?? null);
-      setRows(scanResult.items.map(toEditableRow));
+      if (scanResult.items.length === 0) {
+        setErrorMessage(
+          scanResult.summaryBg ||
+            'На снимката не беше разпозната храна. Опитай с по-ясна снимка на чинията.'
+        );
+      } else {
+        setRows(scanResult.items.map(toEditableRow));
+      }
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -209,7 +221,14 @@ export function AiMealScanTab({
       });
       setIsMockResult(scanResult.isMock);
       setSummaryNote(scanResult.summaryBg ?? null);
-      setRows(scanResult.items.map(toEditableRow));
+      if (scanResult.items.length === 0) {
+        setErrorMessage(
+          scanResult.summaryBg ||
+            'На снимката не беше разпозната храна. Опитай с по-ясна снимка на чинията.'
+        );
+      } else {
+        setRows(scanResult.items.map(toEditableRow));
+      }
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -295,12 +314,13 @@ export function AiMealScanTab({
   const mealTotals = useMemo(() => {
     return rows.reduce(
       (acc, r) => ({
+        grams: acc.grams + Math.round(parseDec(r.gramsText)),
         calories: acc.calories + Math.round(parseDec(r.caloriesText)),
         proteinG: roundMacro(acc.proteinG + parseDec(r.proteinText)),
         carbsG: roundMacro(acc.carbsG + parseDec(r.carbsText)),
         fatsG: roundMacro(acc.fatsG + parseDec(r.fatsText)),
       }),
-      { calories: 0, proteinG: 0, carbsG: 0, fatsG: 0 }
+      { grams: 0, calories: 0, proteinG: 0, carbsG: 0, fatsG: 0 }
     );
   }, [rows]);
 
@@ -328,6 +348,51 @@ export function AiMealScanTab({
         source: 'ai_photo',
       });
     }
+
+    onFoodAdded();
+  };
+
+  const handleSaveAsCombo = () => {
+    if (validRows.length === 0) return;
+
+    const ingredients: FoodLogIngredient[] = validRows.map((r) => ({
+      foodId: r.id,
+      name: r.name.trim(),
+      grams: Math.max(1, Math.round(parseDec(r.gramsText))),
+      caloriesPer100g: r.baseItem.caloriesPer100g,
+      proteinPer100g: r.baseItem.proteinPer100g,
+      carbsPer100g: r.baseItem.carbsPer100g,
+      fatsPer100g: r.baseItem.fatsPer100g,
+    }));
+
+    const title = summaryNote?.trim()
+      ? summaryNote.trim().slice(0, MAX_COMBO_NAME_LENGTH)
+      : buildComboName(
+          validRows.map((r) => ({
+            rowId: r.id,
+            foodId: r.id,
+            name: r.name.trim(),
+            gramsText: r.gramsText,
+            caloriesPer100g: r.baseItem.caloriesPer100g,
+            proteinPer100g: r.baseItem.proteinPer100g,
+            carbsPer100g: r.baseItem.carbsPer100g,
+            fatsPer100g: r.baseItem.fatsPer100g,
+          })),
+          ''
+        );
+
+    addFoodLog({
+      date: todayKey,
+      meal: selectedMeal,
+      name: title,
+      grams: Math.max(1, mealTotals.grams),
+      calories: Math.max(0, mealTotals.calories),
+      proteinG: mealTotals.proteinG,
+      carbsG: mealTotals.carbsG,
+      fatsG: mealTotals.fatsG,
+      source: 'ai_photo',
+      ingredients,
+    });
 
     onFoodAdded();
   };
@@ -503,24 +568,26 @@ export function AiMealScanTab({
             <Text style={styles.secondaryBtnText}>Избери от галерия</Text>
           </Pressable>
 
-          <Pressable
-            onPress={() => void handleDemoScan()}
-            disabled={aiQuota.isLimitReached}
-            style={({ pressed }) => [
-              styles.demoLinkBtn,
-              aiQuota.isLimitReached && styles.primaryBtnDisabled,
-              pressed && styles.btnPressed,
-            ]}
-          >
-            <Ionicons
-              name="flask-outline"
-              size={15}
-              color={COLORS.textSecondary}
-            />
-            <Text style={styles.demoLinkText}>
-              Бърз тест с примерно фитнес ястие
-            </Text>
-          </Pressable>
+          {!endpointConfigured ? (
+            <Pressable
+              onPress={() => void handleDemoScan()}
+              disabled={aiQuota.isLimitReached}
+              style={({ pressed }) => [
+                styles.demoLinkBtn,
+                aiQuota.isLimitReached && styles.primaryBtnDisabled,
+                pressed && styles.btnPressed,
+              ]}
+            >
+              <Ionicons
+                name="flask-outline"
+                size={15}
+                color={COLORS.textSecondary}
+              />
+              <Text style={styles.demoLinkText}>
+                Бърз тест с примерно фитнес ястие
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 
@@ -740,10 +807,26 @@ export function AiMealScanTab({
               color={COLORS.accentText}
             />
             <Text style={styles.primaryBtnText}>
-              Запиши {validRows.length}{' '}
-              {validRows.length === 1 ? 'храна' : 'храни'} в {selectedMeal}
+              {validRows.length === 1
+                ? `Запиши храната в ${selectedMeal}`
+                : `Запиши ${validRows.length} храни поотделно`}
             </Text>
           </Pressable>
+
+          {validRows.length > 1 ? (
+            <Pressable
+              onPress={handleSaveAsCombo}
+              style={({ pressed }) => [
+                styles.secondaryBtn,
+                pressed && styles.btnPressed,
+              ]}
+            >
+              <Ionicons name="layers-outline" size={19} color={COLORS.accent} />
+              <Text style={styles.secondaryBtnText}>
+                Запиши като 1 комбинирано хранене ({mealTotals.grams} г)
+              </Text>
+            </Pressable>
+          ) : null}
         </>
       ) : null}
     </ScrollView>

@@ -156,10 +156,18 @@ Deno.serve(async (req: Request) => {
       ? body.mimeType
       : 'image/jpeg';
 
-  const model = Deno.env.get('GEMINI_MODEL')?.trim() || 'gemini-2.5-flash';
-  const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent`;
+  const configuredModel = Deno.env.get('GEMINI_MODEL')?.trim();
+  const candidateModels = Array.from(
+    new Set(
+      [
+        configuredModel,
+        'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash',
+      ].filter((m): m is string => Boolean(m))
+    )
+  );
 
   const systemInstruction = [
     'Ти си експертен спортен нутриционист за българското фитнес приложение FitBG.',
@@ -229,34 +237,72 @@ Deno.serve(async (req: Request) => {
   };
 
   try {
-    const geminiRes = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': geminiApiKey,
-      },
-      body: JSON.stringify(geminiPayload),
-    });
+    let rawGemini: {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+      }>;
+    } | null = null;
+    let lastStatus = 502;
 
-    if (geminiRes.status === 429) {
-      return jsonResponse(
-        { error: 'Достигнат е лимитът на AI услугата. Опитайте отново след малко.' },
-        429
-      );
+    for (const model of candidateModels) {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent`;
+      const ctrl = new AbortController();
+      const timeoutId = setTimeout(() => ctrl.abort(), 14000);
+
+      try {
+        const geminiRes = await fetch(geminiUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': geminiApiKey,
+          },
+          body: JSON.stringify(geminiPayload),
+          signal: ctrl.signal,
+        });
+
+        if (geminiRes.ok) {
+          rawGemini = await geminiRes.json();
+          break;
+        }
+
+        lastStatus = geminiRes.status;
+        const errText = await geminiRes.text();
+        console.warn(`Gemini model ${model} returned ${geminiRes.status}:`, errText);
+
+        // Retry next fallback model on transient capacity (503), quota (429), or retired model (404)
+        if (
+          geminiRes.status !== 503 &&
+          geminiRes.status !== 429 &&
+          geminiRes.status !== 404
+        ) {
+          break;
+        }
+      } catch (fetchErr) {
+        console.warn(`Gemini model ${model} timed out / failed:`, fetchErr);
+      } finally {
+        clearTimeout(timeoutId);
+      }
     }
 
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
-      console.error('Gemini API error:', geminiRes.status, errText);
+    if (!rawGemini) {
+      if (lastStatus === 429) {
+        return jsonResponse(
+          { error: 'Достигнат е лимитът на AI услугата. Опитайте отново след малко.' },
+          429
+        );
+      }
       return jsonResponse(
-        { error: 'Грешка при комуникация с AI модела.' },
+        { error: 'AI сървърът е временно претоварен. Опитайте отново след няколко секунди.' },
         502
       );
     }
 
-    const rawGemini = await geminiRes.json();
+    const parts = rawGemini?.candidates?.[0]?.content?.parts ?? [];
     const textContent: string | undefined =
-      rawGemini?.candidates?.[0]?.content?.parts?.[0]?.text;
+      parts.find((p) => !p.thought && typeof p.text === 'string')?.text ??
+      parts[0]?.text;
 
     if (!textContent) {
       return jsonResponse(
