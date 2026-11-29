@@ -101,6 +101,7 @@ export interface WorkoutSession {
   exercises: WorkoutExerciseEntry[];
   durationMin?: number;
   completed?: boolean;
+  updatedAt?: number;
 }
 
 export interface WorkoutRoutine {

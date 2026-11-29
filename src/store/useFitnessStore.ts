@@ -86,6 +86,7 @@ export interface CloudSyncMergePayload {
   dailyActivities: Record<string, DailyActivity>;
   weightLogs?: WeightEntry[];
   clearedDeletedFoodLogIds?: string[];
+  clearedDeletedWorkoutIds?: string[];
   clearedDeletedWeightDates?: string[];
 }
 
@@ -97,6 +98,7 @@ interface FitnessState {
   exercises: Exercise[];
   routines: WorkoutRoutine[];
   workoutSessions: WorkoutSession[];
+  deletedWorkoutSessionIds: string[];
   activeWorkout: ActiveWorkout | null;
   foodLogs: FoodLog[];
   deletedFoodLogIds: string[];
@@ -150,6 +152,12 @@ interface FitnessState {
 
   // Workouts
   addWorkoutSession: (session: Omit<WorkoutSession, 'id'>) => void;
+  updateWorkoutSession: (
+    sessionId: string,
+    updates: Partial<Omit<WorkoutSession, 'id'>>
+  ) => void;
+  removeWorkoutSession: (sessionId: string) => void;
+  repeatWorkoutSession: (sessionId: string) => boolean;
   toggleSetCompleted: (sessionId: string, exerciseEntryId: string, setId: string) => void;
 
   // Active workout logger
@@ -235,6 +243,7 @@ export const useFitnessStore = create<FitnessState>()(
       exercises: SEED_EXERCISES,
       routines: SEED_ROUTINES,
       workoutSessions: createSeedWorkoutSessions(),
+      deletedWorkoutSessionIds: [],
       activeWorkout: null,
       foodLogs: createSeedFoodLogs(),
       deletedFoodLogIds: [],
@@ -724,8 +733,71 @@ export const useFitnessStore = create<FitnessState>()(
         const now = Date.now();
         set((state) => ({
           lastLocalMutationAt: now,
-          workoutSessions: [{ ...session, id }, ...state.workoutSessions],
+          workoutSessions: [
+            { ...session, id, updatedAt: now },
+            ...state.workoutSessions,
+          ],
         }));
+      },
+
+      updateWorkoutSession: (sessionId, updates) => {
+        const now = Date.now();
+        set((state) => ({
+          lastLocalMutationAt: now,
+          workoutSessions: state.workoutSessions.map((session) =>
+            session.id === sessionId
+              ? { ...session, ...updates, id: sessionId, updatedAt: now }
+              : session
+          ),
+        }));
+      },
+
+      removeWorkoutSession: (sessionId) => {
+        const now = Date.now();
+        set((state) => ({
+          lastLocalMutationAt: now,
+          workoutSessions: state.workoutSessions.filter(
+            (s) => s.id !== sessionId
+          ),
+          deletedWorkoutSessionIds: [
+            sessionId,
+            ...(state.deletedWorkoutSessionIds ?? []).filter(
+              (id) => id !== sessionId
+            ),
+          ].slice(0, 200),
+        }));
+      },
+
+      repeatWorkoutSession: (sessionId) => {
+        const target = get().workoutSessions.find((s) => s.id === sessionId);
+        if (!target || target.exercises.length === 0) return false;
+        const catalogIds = new Set(get().exercises.map((e) => e.id));
+        const validExercises = target.exercises.filter((e) =>
+          catalogIds.has(e.exerciseId)
+        );
+        if (validExercises.length === 0) return false;
+
+        const stamp = Date.now();
+        set({
+          activeWorkout: {
+            title: target.title,
+            startedAt: stamp,
+            exercises: validExercises.map((ex, idx) => ({
+              id: makeId(`ae${idx}`),
+              exerciseId: ex.exerciseId,
+              sets:
+                ex.sets.length > 0
+                  ? ex.sets.map((s) => ({
+                      id: makeId('s'),
+                      weight: s.weightKg > 0 ? String(s.weightKg) : '',
+                      reps: s.reps > 0 ? String(s.reps) : '',
+                      completed: false,
+                    }))
+                  : [makeEmptySet()],
+            })),
+          },
+        });
+        return true;
       },
 
       toggleSetCompleted: (sessionId, exerciseEntryId, setId) => {
@@ -938,6 +1010,9 @@ export const useFitnessStore = create<FitnessState>()(
       applyCloudSyncMerge: (payload) => {
         set((state) => {
           const clearedSet = new Set(payload.clearedDeletedFoodLogIds ?? []);
+          const clearedWorkouts = new Set(
+            payload.clearedDeletedWorkoutIds ?? []
+          );
           const clearedWeights = new Set(
             payload.clearedDeletedWeightDates ?? []
           );
@@ -948,6 +1023,12 @@ export const useFitnessStore = create<FitnessState>()(
             foodLogs: payload.foodLogs,
             dailyActivities: payload.dailyActivities,
             weightLogs: payload.weightLogs ?? state.weightLogs ?? [],
+            deletedWorkoutSessionIds:
+              clearedWorkouts.size > 0
+                ? (state.deletedWorkoutSessionIds ?? []).filter(
+                    (id) => !clearedWorkouts.has(id)
+                  )
+                : state.deletedWorkoutSessionIds ?? [],
             deletedFoodLogIds:
               clearedSet.size > 0
                 ? state.deletedFoodLogIds.filter((id) => !clearedSet.has(id))
@@ -971,6 +1052,7 @@ export const useFitnessStore = create<FitnessState>()(
           routines: SEED_ROUTINES,
           activeWorkout: null,
           workoutSessions: [],
+          deletedWorkoutSessionIds: [],
           foodLogs: [],
           deletedFoodLogIds: [],
           customFoods: [],
@@ -1041,6 +1123,7 @@ export const useFitnessStore = create<FitnessState>()(
         lastLocalMutationAt: state.lastLocalMutationAt,
         routines: state.routines,
         workoutSessions: state.workoutSessions,
+        deletedWorkoutSessionIds: state.deletedWorkoutSessionIds,
         activeWorkout: state.activeWorkout,
         foodLogs: state.foodLogs,
         deletedFoodLogIds: state.deletedFoodLogIds,

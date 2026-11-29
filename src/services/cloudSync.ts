@@ -210,6 +210,7 @@ function workoutToRow(userId: string, session: WorkoutSession): WorkoutSessionRo
 }
 
 function rowToWorkout(row: WorkoutSessionRow): WorkoutSession {
+  const updatedMs = row.updated_at ? Date.parse(row.updated_at) || undefined : undefined;
   return {
     id: row.id,
     date: String(row.date),
@@ -217,6 +218,7 @@ function rowToWorkout(row: WorkoutSessionRow): WorkoutSession {
     exercises: Array.isArray(row.exercises) ? row.exercises : [],
     durationMin: row.duration_min !== null ? Number(row.duration_min) : undefined,
     completed: Boolean(row.completed),
+    updatedAt: updatedMs,
   };
 }
 
@@ -300,8 +302,11 @@ export async function syncFitnessDataWithCloud(
   try {
     const localBefore = useFitnessStore.getState();
     const pendingDeletions = [...localBefore.deletedFoodLogIds];
+    const pendingWorkoutDeletions = [
+      ...(localBefore.deletedWorkoutSessionIds ?? []),
+    ];
 
-    // 1. Propagate any offline food-log deletions first so deleted items don't resurrect
+    // 1. Propagate any offline deletions first so deleted items don't resurrect
     if (pendingDeletions.length > 0) {
       for (const batch of chunkArray(pendingDeletions, BATCH_SIZE)) {
         const { error: delError } = await supabase
@@ -310,6 +315,17 @@ export async function syncFitnessDataWithCloud(
           .eq('user_id', userId)
           .in('id', batch);
         if (delError) throw delError;
+      }
+    }
+
+    if (pendingWorkoutDeletions.length > 0) {
+      for (const batch of chunkArray(pendingWorkoutDeletions, BATCH_SIZE)) {
+        const { error: delWError } = await supabase
+          .from('workout_sessions')
+          .delete()
+          .eq('user_id', userId)
+          .in('id', batch);
+        if (delWError) throw delWError;
       }
     }
 
@@ -341,6 +357,7 @@ export async function syncFitnessDataWithCloud(
     // Re-read latest local state in case the user logged a set while the fetch was in flight
     const localNow = useFitnessStore.getState();
     const deletedSet = new Set(localNow.deletedFoodLogIds);
+    const deletedWorkoutSet = new Set(localNow.deletedWorkoutSessionIds ?? []);
 
     // 3. Merge UserProfile
     const remoteProfileRow = (profileRes.data as ProfileRow | null) ?? null;
@@ -391,14 +408,25 @@ export async function syncFitnessDataWithCloud(
 
     const workoutMap = new Map<string, WorkoutSession>();
     for (const rw of remoteWorkouts) {
-      workoutMap.set(rw.id, rw);
+      if (!deletedWorkoutSet.has(rw.id)) {
+        workoutMap.set(rw.id, rw);
+      }
     }
     for (const lw of localNow.workoutSessions) {
+      if (deletedWorkoutSet.has(lw.id)) continue;
       // Avoid pushing fresh-install demo seed sessions onto an account that already has real workouts
       if (
         hasRemoteNonSeedWorkouts &&
         lw.id.startsWith('session-seed-') &&
         !workoutMap.has(lw.id)
+      ) {
+        continue;
+      }
+      const existing = workoutMap.get(lw.id);
+      if (
+        existing?.updatedAt &&
+        lw.updatedAt &&
+        existing.updatedAt > lw.updatedAt
       ) {
         continue;
       }
@@ -602,6 +630,7 @@ export async function syncFitnessDataWithCloud(
       dailyActivities: mergedActivities,
       weightLogs: mergedWeightLogs,
       clearedDeletedFoodLogIds: pendingDeletions,
+      clearedDeletedWorkoutIds: pendingWorkoutDeletions,
       clearedDeletedWeightDates,
     });
 
