@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ScreenHeader } from '../../src/components/ScreenHeader';
+import { WeightTrackerCard } from '../../src/components/WeightTrackerCard';
 import { useTodayDate } from '../../src/hooks/useTodayDate';
 import { useFitnessStore } from '../../src/store/useFitnessStore';
 import { COLORS, RADIUS, SPACING } from '../../src/theme/colors';
@@ -169,6 +170,8 @@ export default function ProgressScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        <WeightTrackerCard />
+
         {/* Body Metrics Card */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>

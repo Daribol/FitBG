@@ -10,6 +10,7 @@ import type {
   Gender,
   MealType,
   UserProfile,
+  WeightEntry,
   WorkoutExerciseEntry,
   WorkoutSession,
 } from '../types/fitness';
@@ -17,6 +18,7 @@ import {
   calculateStepCalories,
   getTodayDateKey,
 } from '../utils/nutritionCalculator';
+import { roundWeightKg, sortWeightEntries } from '../utils/weightStats';
 
 interface ProfileRow {
   id: string;
@@ -71,6 +73,14 @@ interface DailyActivityRow {
   step_goal: number;
   calories_from_steps: number;
   water_ml: number;
+  updated_at?: string;
+}
+
+interface WeightLogRow {
+  user_id: string;
+  date: string;
+  weight_kg: number;
+  note?: string | null;
   updated_at?: string;
 }
 
@@ -501,6 +511,88 @@ export async function syncFitnessDataWithCloud(
       }
     }
 
+    // 6b. Merge WeightEntry history (gracefully degrades if `weight_logs` table isn't provisioned yet)
+    let mergedWeightLogs: WeightEntry[] | undefined = undefined;
+    let clearedDeletedWeightDates: string[] = [];
+    const pendingWeightDeletions = [...(localBefore.deletedWeightDates ?? [])];
+
+    try {
+      if (pendingWeightDeletions.length > 0) {
+        for (const batch of chunkArray(pendingWeightDeletions, BATCH_SIZE)) {
+          const { error: delWErr } = await supabase
+            .from('weight_logs')
+            .delete()
+            .eq('user_id', userId)
+            .in('date', batch);
+          if (delWErr) throw delWErr;
+        }
+      }
+
+      const { data: weightRows, error: weightFetchErr } = await supabase
+        .from('weight_logs')
+        .select('*')
+        .eq('user_id', userId)
+        .order('date', { ascending: true });
+      if (weightFetchErr) throw weightFetchErr;
+
+      const deletedWeightSet = new Set(localNow.deletedWeightDates ?? []);
+      const weightMap = new Map<string, WeightEntry>();
+
+      for (const rw of (weightRows ?? []) as WeightLogRow[]) {
+        const d = String(rw.date);
+        if (deletedWeightSet.has(d)) continue;
+        weightMap.set(d, {
+          date: d,
+          weightKg: roundWeightKg(Number(rw.weight_kg)),
+          note: rw.note?.trim() || undefined,
+          updatedAt: rw.updated_at ? Date.parse(rw.updated_at) || 0 : 0,
+        });
+      }
+
+      for (const lw of localNow.weightLogs ?? []) {
+        if (deletedWeightSet.has(lw.date)) continue;
+        const existing = weightMap.get(lw.date);
+        if (
+          existing?.updatedAt &&
+          lw.updatedAt &&
+          existing.updatedAt > lw.updatedAt
+        ) {
+          continue;
+        }
+        weightMap.set(lw.date, lw);
+      }
+
+      const sortedWeights = sortWeightEntries(Array.from(weightMap.values()));
+      if (sortedWeights.length > 0) {
+        const rows: WeightLogRow[] = sortedWeights.map((w) => ({
+          user_id: userId,
+          date: w.date,
+          weight_kg: roundWeightKg(w.weightKg),
+          note: w.note?.trim() || null,
+        }));
+        for (const batch of chunkArray(rows, BATCH_SIZE)) {
+          const { error: wUpsertErr } = await supabase
+            .from('weight_logs')
+            .upsert(batch, { onConflict: 'user_id,date' });
+          if (wUpsertErr) throw wUpsertErr;
+        }
+      }
+
+      mergedWeightLogs = sortedWeights;
+      clearedDeletedWeightDates = pendingWeightDeletions;
+    } catch (weightErr) {
+      const code =
+        typeof weightErr === 'object' &&
+        weightErr !== null &&
+        'code' in weightErr
+          ? String((weightErr as { code?: unknown }).code ?? '')
+          : '';
+      // If `public.weight_logs` table is not created yet on a legacy project, keep local weight history intact
+      if (code !== '42P01' && code !== 'PGRST205') {
+        throw weightErr;
+      }
+    }
+
     // 7. Commit merged result into local Zustand + AsyncStorage without triggering a mutation loop
     useFitnessStore.getState().applyCloudSyncMerge({
       profile: mergedProfile,
@@ -508,7 +600,9 @@ export async function syncFitnessDataWithCloud(
       workoutSessions: mergedWorkouts,
       foodLogs: mergedFoodLogs,
       dailyActivities: mergedActivities,
+      weightLogs: mergedWeightLogs,
       clearedDeletedFoodLogIds: pendingDeletions,
+      clearedDeletedWeightDates,
     });
 
     return {

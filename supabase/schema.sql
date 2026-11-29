@@ -256,6 +256,56 @@ create policy "Users can delete own daily activity"
   using ((select auth.uid()) = user_id);
 
 -- ============================================================================
+-- 5. WEIGHT LOGS (`WeightEntry`)
+-- ============================================================================
+create table if not exists public.weight_logs (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  date date not null,
+  weight_kg numeric(5, 1) not null check (weight_kg between 25 and 350),
+  note text,
+  updated_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  primary key (user_id, date)
+);
+
+create index if not exists idx_weight_logs_user_date
+  on public.weight_logs (user_id, date desc);
+
+drop trigger if exists trg_weight_logs_updated_at on public.weight_logs;
+create trigger trg_weight_logs_updated_at
+  before update on public.weight_logs
+  for each row execute function public.touch_updated_at();
+
+alter table public.weight_logs enable row level security;
+revoke all on table public.weight_logs from anon;
+grant select, insert, update, delete on table public.weight_logs to authenticated;
+
+drop policy if exists "Users can read own weight logs" on public.weight_logs;
+create policy "Users can read own weight logs"
+  on public.weight_logs for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert own weight logs" on public.weight_logs;
+create policy "Users can insert own weight logs"
+  on public.weight_logs for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can update own weight logs" on public.weight_logs;
+create policy "Users can update own weight logs"
+  on public.weight_logs for update
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can delete own weight logs" on public.weight_logs;
+create policy "Users can delete own weight logs"
+  on public.weight_logs for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+-- ============================================================================
 -- 5. STORE-COMPLIANT SELF-SERVICE ACCOUNT DELETION RPC
 -- ============================================================================
 -- Apple App Store Guideline 5.1.1(v) & Google Play Data Safety require users

@@ -20,6 +20,7 @@ import type {
   FoodLog,
   NutritionCalculationInput,
   UserProfile,
+  WeightEntry,
   WorkoutRoutine,
   WorkoutSession,
   WorkoutSummary,
@@ -29,6 +30,7 @@ import {
   calculateStepCalories,
   getTodayDateKey,
 } from '../utils/nutritionCalculator';
+import { roundWeightKg, upsertWeightEntry } from '../utils/weightStats';
 import { parseNumber } from '../utils/workoutStats';
 
 export function getConfiguredDailyAiScanLimit(): number {
@@ -82,7 +84,9 @@ export interface CloudSyncMergePayload {
   workoutSessions: WorkoutSession[];
   foodLogs: FoodLog[];
   dailyActivities: Record<string, DailyActivity>;
+  weightLogs?: WeightEntry[];
   clearedDeletedFoodLogIds?: string[];
+  clearedDeletedWeightDates?: string[];
 }
 
 interface FitnessState {
@@ -99,6 +103,8 @@ interface FitnessState {
   customFoods: FoodItem[];
   barcodeFoods: Record<string, FoodItem>;
   dailyActivities: Record<string, DailyActivity>;
+  weightLogs: WeightEntry[];
+  deletedWeightDates: string[];
   aiScanUsage: AiScanUsage;
   dailyAiScanLimit: number;
 
@@ -133,6 +139,14 @@ interface FitnessState {
   addTodaySteps: (deltaSteps: number) => void;
   setDailyStepGoal: (goal: number) => void;
   addWater: (deltaMl: number) => void;
+
+  // Body weight history
+  logWeight: (input: {
+    date?: string;
+    weightKg: number;
+    note?: string;
+  }) => void;
+  removeWeightLog: (date: string) => void;
 
   // Workouts
   addWorkoutSession: (session: Omit<WorkoutSession, 'id'>) => void;
@@ -230,6 +244,8 @@ export const useFitnessStore = create<FitnessState>()(
         INITIAL_USER_PROFILE.dailyStepGoal,
         INITIAL_USER_PROFILE.weightKg
       ),
+      weightLogs: [],
+      deletedWeightDates: [],
       aiScanUsage: {
         date: getTodayDateKey(),
         count: 0,
@@ -281,6 +297,14 @@ export const useFitnessStore = create<FitnessState>()(
                 ),
               },
             },
+            weightLogs: upsertWeightEntry(state.weightLogs ?? [], {
+              date: today,
+              weightKg: roundWeightKg(input.weightKg),
+              updatedAt: now,
+            }),
+            deletedWeightDates: (state.deletedWeightDates ?? []).filter(
+              (d) => d !== today
+            ),
           };
         });
       },
@@ -318,6 +342,15 @@ export const useFitnessStore = create<FitnessState>()(
             mergedProfile.isManualGoalOverride = false;
           }
 
+          const nextWeightLogs =
+            input.weightKg !== undefined
+              ? upsertWeightEntry(state.weightLogs ?? [], {
+                  date: today,
+                  weightKg: roundWeightKg(mergedProfile.weightKg),
+                  updatedAt: now,
+                })
+              : state.weightLogs ?? [];
+
           return {
             profileUpdatedAt: now,
             lastLocalMutationAt: now,
@@ -333,6 +366,11 @@ export const useFitnessStore = create<FitnessState>()(
                 ),
               },
             },
+            weightLogs: nextWeightLogs,
+            deletedWeightDates:
+              input.weightKg !== undefined
+                ? (state.deletedWeightDates ?? []).filter((d) => d !== today)
+                : state.deletedWeightDates ?? [],
           };
         });
       },
@@ -558,6 +596,104 @@ export const useFitnessStore = create<FitnessState>()(
         const today = getTodayDateKey();
         const current = get().dailyActivities[today]?.steps ?? 0;
         get().setTodaySteps(current + deltaSteps);
+      },
+
+      logWeight: ({ date, weightKg, note }) => {
+        const targetDate = date?.trim() || getTodayDateKey();
+        const safeWeight = roundWeightKg(weightKg);
+        const now = Date.now();
+        const today = getTodayDateKey();
+
+        set((state) => {
+          const nextLogs = upsertWeightEntry(state.weightLogs ?? [], {
+            date: targetDate,
+            weightKg: safeWeight,
+            note,
+            updatedAt: now,
+          });
+          const latest = nextLogs[nextLogs.length - 1];
+          const isLatest = latest?.date === targetDate;
+
+          let nextProfile = state.profile;
+          let nextProfileUpdatedAt = state.profileUpdatedAt;
+          let nextActivities = state.dailyActivities;
+
+          if (isLatest && state.profile.weightKg !== safeWeight) {
+            nextProfile = { ...state.profile, weightKg: safeWeight };
+            if (!state.profile.isManualGoalOverride) {
+              const plan = calculateNutritionPlan({
+                gender: nextProfile.gender,
+                age: nextProfile.age,
+                heightCm: nextProfile.heightCm,
+                weightKg: safeWeight,
+                activityLevel: nextProfile.activityLevel,
+                goal: nextProfile.goal,
+              });
+              nextProfile = {
+                ...nextProfile,
+                dailyCalorieGoal: plan.dailyCalorieGoal,
+                proteinGoalG: plan.proteinGoalG,
+                carbsGoalG: plan.carbsGoalG,
+                fatsGoalG: plan.fatsGoalG,
+                dailyStepGoal: plan.dailyStepGoal,
+              };
+            }
+            nextProfileUpdatedAt = now;
+            const currentToday = getOrCreateTodayActivity(
+              state.dailyActivities,
+              nextProfile.dailyStepGoal,
+              safeWeight
+            );
+            nextActivities = {
+              ...state.dailyActivities,
+              [today]: {
+                ...currentToday,
+                stepGoal: nextProfile.dailyStepGoal,
+                caloriesFromSteps: calculateStepCalories(
+                  currentToday.steps,
+                  safeWeight
+                ),
+              },
+            };
+          }
+
+          return {
+            lastLocalMutationAt: now,
+            profileUpdatedAt: nextProfileUpdatedAt,
+            profile: nextProfile,
+            dailyActivities: nextActivities,
+            weightLogs: nextLogs,
+            deletedWeightDates: (state.deletedWeightDates ?? []).filter(
+              (d) => d !== targetDate
+            ),
+          };
+        });
+      },
+
+      removeWeightLog: (date) => {
+        const now = Date.now();
+        set((state) => {
+          const nextLogs = (state.weightLogs ?? []).filter(
+            (e) => e.date !== date
+          );
+          const latest = nextLogs[nextLogs.length - 1];
+          const nextProfile =
+            latest && state.profile.weightKg !== latest.weightKg
+              ? { ...state.profile, weightKg: latest.weightKg }
+              : state.profile;
+
+          return {
+            lastLocalMutationAt: now,
+            profileUpdatedAt:
+              nextProfile !== state.profile ? now : state.profileUpdatedAt,
+            profile: nextProfile,
+            weightLogs: nextLogs,
+            deletedWeightDates: [
+              date,
+              ...(state.deletedWeightDates ?? []).filter((d) => d !== date),
+            ].slice(0, 200),
+          };
+        });
       },
 
       addWater: (deltaMl) => {
@@ -802,16 +938,26 @@ export const useFitnessStore = create<FitnessState>()(
       applyCloudSyncMerge: (payload) => {
         set((state) => {
           const clearedSet = new Set(payload.clearedDeletedFoodLogIds ?? []);
+          const clearedWeights = new Set(
+            payload.clearedDeletedWeightDates ?? []
+          );
           return {
             profile: payload.profile,
             profileUpdatedAt: payload.profileUpdatedAt,
             workoutSessions: payload.workoutSessions,
             foodLogs: payload.foodLogs,
             dailyActivities: payload.dailyActivities,
+            weightLogs: payload.weightLogs ?? state.weightLogs ?? [],
             deletedFoodLogIds:
               clearedSet.size > 0
                 ? state.deletedFoodLogIds.filter((id) => !clearedSet.has(id))
                 : state.deletedFoodLogIds,
+            deletedWeightDates:
+              clearedWeights.size > 0
+                ? (state.deletedWeightDates ?? []).filter(
+                    (d) => !clearedWeights.has(d)
+                  )
+                : state.deletedWeightDates ?? [],
           };
         });
       },
@@ -830,6 +976,8 @@ export const useFitnessStore = create<FitnessState>()(
           customFoods: [],
           barcodeFoods: {},
           dailyActivities: {},
+          weightLogs: [],
+          deletedWeightDates: [],
           aiScanUsage: {
             date: getTodayDateKey(),
             count: 0,
@@ -899,6 +1047,8 @@ export const useFitnessStore = create<FitnessState>()(
         customFoods: state.customFoods,
         barcodeFoods: state.barcodeFoods,
         dailyActivities: state.dailyActivities,
+        weightLogs: state.weightLogs,
+        deletedWeightDates: state.deletedWeightDates,
         aiScanUsage: state.aiScanUsage,
         dailyAiScanLimit: state.dailyAiScanLimit,
       }),

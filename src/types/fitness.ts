@@ -226,6 +226,15 @@ export interface DailyActivity {
   waterMl: number;
 }
 
+export interface WeightEntry {
+  date: string; // YYYY-MM-DD
+  weightKg: number; // rounded to 0.1 kg
+  note?: string;
+  updatedAt?: number;
+}
+
+export type WeightRangeFilter = '7d' | '30d' | 'all';
+
 export interface NutritionCalculationInput {
   gender: Gender;
   age: number;
