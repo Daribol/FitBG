@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { NutritionTrendsCard } from '../../src/components/NutritionTrendsCard';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
 import { WeightTrackerCard } from '../../src/components/WeightTrackerCard';
 import { useTodayDate } from '../../src/hooks/useTodayDate';
@@ -163,7 +164,7 @@ export default function ProgressScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScreenHeader
         title="Прогрес"
-        subtitle="Тенденции за тяло, крачки и силов обем"
+        subtitle="Тенденции за тегло, хранене, крачки и сила"
       />
 
       <ScrollView
@@ -171,6 +172,8 @@ export default function ProgressScreen() {
         showsVerticalScrollIndicator={false}
       >
         <WeightTrackerCard />
+
+        <NutritionTrendsCard />
 
         {/* Body Metrics Card */}
         <View style={styles.card}>
