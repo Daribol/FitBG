@@ -14,6 +14,7 @@ import type {
   ActiveWorkout,
   ActiveWorkoutSet,
   AiScanUsage,
+  CustomExerciseInput,
   DailyActivity,
   Exercise,
   FoodItem,
@@ -25,6 +26,11 @@ import type {
   WorkoutSession,
   WorkoutSummary,
 } from '../types/fitness';
+import {
+  buildCustomExerciseObject,
+  clampRestSeconds,
+  DEFAULT_REST_SECONDS,
+} from '../utils/customExercise';
 import {
   calculateNutritionPlan,
   calculateStepCalories,
@@ -96,7 +102,10 @@ interface FitnessState {
   profileUpdatedAt: number;
   lastLocalMutationAt: number;
   exercises: Exercise[];
+  customExercises: Exercise[];
   routines: WorkoutRoutine[];
+  restTimerSeconds: number;
+  autoStartRestTimer: boolean;
   workoutSessions: WorkoutSession[];
   deletedWorkoutSessionIds: string[];
   activeWorkout: ActiveWorkout | null;
@@ -179,9 +188,17 @@ interface FitnessState {
   finishWorkout: () => WorkoutSummary | null;
   discardWorkout: () => void;
 
-  // Custom routines
+  // Custom routines, custom exercises & rest timer
   addRoutine: (routine: Omit<WorkoutRoutine, 'id' | 'isCustom'>) => void;
   removeRoutine: (id: string) => void;
+  addCustomExercise: (input: CustomExerciseInput) => Exercise;
+  updateCustomExercise: (
+    id: string,
+    input: CustomExerciseInput
+  ) => Exercise | null;
+  removeCustomExercise: (id: string) => void;
+  setRestTimerSeconds: (seconds: number) => void;
+  setAutoStartRestTimer: (enabled: boolean) => void;
 
   // Cloud sync & utilities
   applyCloudSyncMerge: (payload: CloudSyncMergePayload) => void;
@@ -241,7 +258,10 @@ export const useFitnessStore = create<FitnessState>()(
       profileUpdatedAt: 0,
       lastLocalMutationAt: 0,
       exercises: SEED_EXERCISES,
+      customExercises: [],
       routines: SEED_ROUTINES,
+      restTimerSeconds: DEFAULT_REST_SECONDS,
+      autoStartRestTimer: true,
       workoutSessions: createSeedWorkoutSessions(),
       deletedWorkoutSessionIds: [],
       activeWorkout: null,
@@ -1007,6 +1027,80 @@ export const useFitnessStore = create<FitnessState>()(
         }));
       },
 
+      addCustomExercise: (input) => {
+        const created = buildCustomExerciseObject(makeId('ex-custom'), input);
+        const now = Date.now();
+        set((state) => {
+          const nextCustom = [created, ...(state.customExercises ?? [])];
+          return {
+            lastLocalMutationAt: now,
+            customExercises: nextCustom,
+            exercises: [...nextCustom, ...SEED_EXERCISES],
+          };
+        });
+        return created;
+      },
+
+      updateCustomExercise: (id, input) => {
+        let updated: Exercise | null = null;
+        const now = Date.now();
+        set((state) => {
+          const prevCustom = state.customExercises ?? [];
+          if (!prevCustom.some((e) => e.id === id)) return state;
+          const nextObj = buildCustomExerciseObject(id, input);
+          updated = nextObj;
+          const nextCustom = prevCustom.map((e) => (e.id === id ? nextObj : e));
+          return {
+            lastLocalMutationAt: now,
+            customExercises: nextCustom,
+            exercises: [...nextCustom, ...SEED_EXERCISES],
+          };
+        });
+        return updated;
+      },
+
+      removeCustomExercise: (id) => {
+        const now = Date.now();
+        set((state) => {
+          const nextCustom = (state.customExercises ?? []).filter(
+            (e) => e.id !== id
+          );
+          const nextRoutines = state.routines.map((r) => {
+            if (!r.isCustom || !r.exerciseIds.includes(id)) return r;
+            const nextSets = { ...(r.exerciseSets ?? {}) };
+            delete nextSets[id];
+            return {
+              ...r,
+              exerciseIds: r.exerciseIds.filter((eid) => eid !== id),
+              exerciseSets: nextSets,
+            };
+          });
+          const nextActive = state.activeWorkout
+            ? {
+                ...state.activeWorkout,
+                exercises: state.activeWorkout.exercises.filter(
+                  (e) => e.exerciseId !== id
+                ),
+              }
+            : null;
+          return {
+            lastLocalMutationAt: now,
+            customExercises: nextCustom,
+            exercises: [...nextCustom, ...SEED_EXERCISES],
+            routines: nextRoutines,
+            activeWorkout: nextActive,
+          };
+        });
+      },
+
+      setRestTimerSeconds: (seconds) => {
+        set({ restTimerSeconds: clampRestSeconds(seconds) });
+      },
+
+      setAutoStartRestTimer: (enabled) => {
+        set({ autoStartRestTimer: Boolean(enabled) });
+      },
+
       applyCloudSyncMerge: (payload) => {
         set((state) => {
           const clearedSet = new Set(payload.clearedDeletedFoodLogIds ?? []);
@@ -1049,7 +1143,10 @@ export const useFitnessStore = create<FitnessState>()(
           profileUpdatedAt: 0,
           lastLocalMutationAt: 0,
           exercises: SEED_EXERCISES,
+          customExercises: [],
           routines: SEED_ROUTINES,
+          restTimerSeconds: DEFAULT_REST_SECONDS,
+          autoStartRestTimer: true,
           activeWorkout: null,
           workoutSessions: [],
           deletedWorkoutSessionIds: [],
@@ -1083,8 +1180,11 @@ export const useFitnessStore = create<FitnessState>()(
         const now = Date.now();
         set((state) => ({
           lastLocalMutationAt: now,
-          exercises: SEED_EXERCISES,
-          routines: SEED_ROUTINES,
+          exercises: [...(state.customExercises ?? []), ...SEED_EXERCISES],
+          routines: [
+            ...SEED_ROUTINES,
+            ...state.routines.filter((r) => r.isCustom),
+          ],
           activeWorkout: null,
           workoutSessions: createSeedWorkoutSessions(),
           foodLogs: createSeedFoodLogs(),
@@ -1117,11 +1217,32 @@ export const useFitnessStore = create<FitnessState>()(
         return old as FitnessState;
       },
       storage: createJSONStorage(() => AsyncStorage),
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState ?? {}) as Partial<FitnessState>;
+        const customExercises = persisted.customExercises ?? [];
+        return {
+          ...currentState,
+          ...persisted,
+          customExercises,
+          exercises: [...customExercises, ...SEED_EXERCISES],
+          restTimerSeconds:
+            typeof persisted.restTimerSeconds === 'number'
+              ? clampRestSeconds(persisted.restTimerSeconds)
+              : currentState.restTimerSeconds,
+          autoStartRestTimer:
+            typeof persisted.autoStartRestTimer === 'boolean'
+              ? persisted.autoStartRestTimer
+              : currentState.autoStartRestTimer,
+        };
+      },
       partialize: (state) => ({
         profile: state.profile,
         profileUpdatedAt: state.profileUpdatedAt,
         lastLocalMutationAt: state.lastLocalMutationAt,
+        customExercises: state.customExercises,
         routines: state.routines,
+        restTimerSeconds: state.restTimerSeconds,
+        autoStartRestTimer: state.autoStartRestTimer,
         workoutSessions: state.workoutSessions,
         deletedWorkoutSessionIds: state.deletedWorkoutSessionIds,
         activeWorkout: state.activeWorkout,

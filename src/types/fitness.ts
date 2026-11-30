@@ -74,6 +74,17 @@ export interface Exercise {
   instructions: string[];
   primaryMuscleKey: MuscleKey;
   secondaryMuscleKeys: MuscleKey[];
+  isCustom?: boolean;
+}
+
+export interface CustomExerciseInput {
+  name: string;
+  nameEn?: string;
+  muscleGroup: MuscleGroup;
+  primaryMuscleKey?: MuscleKey;
+  secondaryMuscles?: MuscleGroup[];
+  equipment: EquipmentType;
+  instructions?: string[];
 }
 
 export interface WorkoutSet {

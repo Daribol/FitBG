@@ -112,6 +112,7 @@ export function RoutineBuilderModal({ visible, onClose }: Props) {
               <ExerciseLibrary
                 onSelect={toggleExercise}
                 selectedIds={items.map((i) => i.exerciseId)}
+                autoSelectCreated
               />
             </ScrollView>
           </>

@@ -6,12 +6,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActiveWorkoutView } from '../../src/components/ActiveWorkoutView';
 import { ExerciseDetailModal } from '../../src/components/ExerciseDetailModal';
 import { ExerciseLibrary } from '../../src/components/ExerciseLibrary';
+import { RestTimerSettingsModal } from '../../src/components/RestTimerSettingsModal';
 import { RoutineBuilderModal } from '../../src/components/RoutineBuilderModal';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
 import { WorkoutHistory } from '../../src/components/WorkoutHistory';
 import { useFitnessStore } from '../../src/store/useFitnessStore';
 import { COLORS, RADIUS, SPACING } from '../../src/theme/colors';
 import type { Exercise, WorkoutRoutine, WorkoutSummary } from '../../src/types/fitness';
+import { formatRestClock } from '../../src/utils/customExercise';
 import { formatKg } from '../../src/utils/workoutStats';
 
 type Segment = 'routines' | 'exercises' | 'history';
@@ -21,12 +23,15 @@ export default function WorkoutsScreen() {
   const exercises = useFitnessStore((s) => s.exercises);
   const sessionCount = useFitnessStore((s) => s.workoutSessions.length);
   const activeWorkout = useFitnessStore((s) => s.activeWorkout);
+  const restTimerSeconds = useFitnessStore((s) => s.restTimerSeconds);
+  const autoStartRestTimer = useFitnessStore((s) => s.autoStartRestTimer);
   const startWorkout = useFitnessStore((s) => s.startWorkout);
   const removeRoutine = useFitnessStore((s) => s.removeRoutine);
 
   const [segment, setSegment] = useState<Segment>('routines');
   const [detailExercise, setDetailExercise] = useState<Exercise | null>(null);
   const [builderOpen, setBuilderOpen] = useState(false);
+  const [timerSettingsOpen, setTimerSettingsOpen] = useState(false);
   const [summary, setSummary] = useState<WorkoutSummary | null>(null);
 
   const exerciseById = useMemo(() => new Map(exercises.map((e) => [e.id, e])), [exercises]);
@@ -146,6 +151,36 @@ export default function WorkoutsScreen() {
                   <Text style={styles.freeBtnText}>+ Започни свободна тренировка</Text>
                 </Pressable>
 
+                <Pressable
+                  onPress={() => setTimerSettingsOpen(true)}
+                  style={({ pressed }) => [
+                    styles.restSettingBar,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.restSettingLeft}>
+                    <View style={styles.restIconWrap}>
+                      <Ionicons
+                        name="timer-outline"
+                        size={18}
+                        color={COLORS.accent}
+                      />
+                    </View>
+                    <View>
+                      <Text style={styles.restSettingTitle}>
+                        Таймер за почивка
+                      </Text>
+                      <Text style={styles.restSettingSub}>
+                        {formatRestClock(restTimerSeconds)} мин ·{' '}
+                        {autoStartRestTimer ? 'Авто старт' : 'Ръчен старт'}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.restChangePill}>
+                    <Text style={styles.restChangeText}>Настрой</Text>
+                  </View>
+                </Pressable>
+
                 <Text style={styles.sectionTitle}>Готови програми</Text>
                 {readyRoutines.map(renderRoutine)}
 
@@ -171,6 +206,10 @@ export default function WorkoutsScreen() {
 
       <ExerciseDetailModal exercise={detailExercise} onClose={() => setDetailExercise(null)} />
       <RoutineBuilderModal visible={builderOpen} onClose={() => setBuilderOpen(false)} />
+      <RestTimerSettingsModal
+        visible={timerSettingsOpen}
+        onClose={() => setTimerSettingsOpen(false)}
+      />
 
       <Modal
         visible={summary !== null}
@@ -251,6 +290,56 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   freeBtnText: { color: COLORS.accentText, fontSize: 17, fontWeight: '800' },
+  restSettingBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    gap: SPACING.md,
+  },
+  restSettingLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    flex: 1,
+  },
+  restIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.accentMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  restSettingTitle: {
+    color: COLORS.text,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  restSettingSub: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  restChangePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+  },
+  restChangeText: {
+    color: COLORS.accent,
+    fontSize: 12,
+    fontWeight: '800',
+  },
   pressed: { opacity: 0.85 },
   sectionTitle: {
     color: COLORS.text,

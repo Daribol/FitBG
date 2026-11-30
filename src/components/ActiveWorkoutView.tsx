@@ -21,14 +21,14 @@ import type {
   WorkoutSet,
   WorkoutSummary,
 } from '../types/fitness';
+import { formatRestClock } from '../utils/customExercise';
 import {
   formatDuration,
   formatKg,
   getLastSetsForExercise,
 } from '../utils/workoutStats';
 import { ExerciseLibrary } from './ExerciseLibrary';
-
-const DEFAULT_REST_SECONDS = 90;
+import { RestTimerSettingsModal } from './RestTimerSettingsModal';
 
 interface Props {
   onFinished: (summary: WorkoutSummary) => void;
@@ -39,6 +39,8 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
   const activeWorkout = useFitnessStore((s) => s.activeWorkout);
   const exercises = useFitnessStore((s) => s.exercises);
   const sessions = useFitnessStore((s) => s.workoutSessions);
+  const restTimerSeconds = useFitnessStore((s) => s.restTimerSeconds);
+  const autoStartRestTimer = useFitnessStore((s) => s.autoStartRestTimer);
   const addActiveExercise = useFitnessStore((s) => s.addActiveExercise);
   const finishWorkout = useFitnessStore((s) => s.finishWorkout);
   const discardWorkout = useFitnessStore((s) => s.discardWorkout);
@@ -46,8 +48,9 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const [restEndsAt, setRestEndsAtState] = useState<number | null>(null);
   const restEndsAtRef = useRef<number | null>(null);
-  const [restTotal, setRestTotal] = useState(DEFAULT_REST_SECONDS);
+  const [restTotal, setRestTotal] = useState(restTimerSeconds);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [timerModalOpen, setTimerModalOpen] = useState(false);
 
   const setRestEndsAt = (value: number | null) => {
     restEndsAtRef.current = value;
@@ -79,13 +82,26 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
   const restRemaining =
     restEndsAt !== null ? Math.max(0, Math.ceil((restEndsAt - now) / 1000)) : 0;
 
-  const startRest = () => {
-    setRestTotal(DEFAULT_REST_SECONDS);
-    setRestEndsAt(Date.now() + DEFAULT_REST_SECONDS * 1000);
+  const triggerRestCountdown = (seconds: number) => {
+    const safeSec = Math.max(5, Math.round(seconds));
+    setRestTotal(safeSec);
+    setRestEndsAt(Date.now() + safeSec * 1000);
+  };
+
+  const handleSetCompleted = () => {
+    if (autoStartRestTimer) {
+      triggerRestCountdown(restTimerSeconds);
+    }
   };
 
   const adjustRest = (deltaSec: number) => {
-    if (restEndsAt !== null) setRestEndsAt(restEndsAt + deltaSec * 1000);
+    if (restEndsAt === null) return;
+    const nextEnd = restEndsAt + deltaSec * 1000;
+    if (nextEnd <= Date.now()) {
+      setRestEndsAt(null);
+      return;
+    }
+    setRestEndsAt(nextEnd);
     setRestTotal((t) => Math.max(1, t + deltaSec));
   };
 
@@ -103,31 +119,70 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
   };
 
   const handleDiscard = () => {
-    Alert.alert('Отказ от тренировката?', 'Въведените данни няма да бъдат запазени.', [
-      { text: 'Продължи', style: 'cancel' },
-      {
-        text: 'Откажи',
-        style: 'destructive',
-        onPress: () => {
-          setRestEndsAt(null);
-          discardWorkout();
+    Alert.alert(
+      'Отказ от тренировката?',
+      'Въведените данни няма да бъдат запазени.',
+      [
+        { text: 'Продължи', style: 'cancel' },
+        {
+          text: 'Откажи',
+          style: 'destructive',
+          onPress: () => {
+            setRestEndsAt(null);
+            discardWorkout();
+          },
         },
-      },
-    ]);
+      ]
+    );
   };
 
   return (
     <View style={styles.root}>
       <View style={styles.topBar}>
-        <Pressable onPress={handleDiscard} hitSlop={8} accessibilityLabel="Откажи">
-          <Ionicons name="close-circle-outline" size={28} color={COLORS.textSecondary} />
+        <Pressable
+          onPress={handleDiscard}
+          hitSlop={8}
+          accessibilityLabel="Откажи"
+        >
+          <Ionicons
+            name="close-circle-outline"
+            size={28}
+            color={COLORS.textSecondary}
+          />
         </Pressable>
+
         <View style={styles.timerWrap}>
           <Text style={styles.workoutTitle} numberOfLines={1}>
             {activeWorkout.title}
           </Text>
           <Text style={styles.timer}>{formatDuration(elapsed)}</Text>
         </View>
+
+        <Pressable
+          onPress={() => setTimerModalOpen(true)}
+          style={[
+            styles.restPresetBtn,
+            restEndsAt !== null && styles.restPresetBtnActive,
+          ]}
+          accessibilityLabel="Настройки на таймера за почивка"
+        >
+          <Ionicons
+            name="timer-outline"
+            size={16}
+            color={restEndsAt !== null ? COLORS.accent : COLORS.textSecondary}
+          />
+          <Text
+            style={[
+              styles.restPresetText,
+              restEndsAt !== null && styles.restPresetTextActive,
+            ]}
+          >
+            {restEndsAt !== null
+              ? formatRestClock(restRemaining)
+              : formatRestClock(restTimerSeconds)}
+          </Text>
+        </Pressable>
+
         <Pressable onPress={handleFinish} style={styles.finishBtn}>
           <Text style={styles.finishBtnText}>Завърши</Text>
         </Pressable>
@@ -151,12 +206,15 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
               meta={meta}
               previous={getLastSetsForExercise(sessions, meta.id)}
               onInfo={() => onInfo(meta)}
-              onSetCompleted={startRest}
+              onSetCompleted={handleSetCompleted}
             />
           );
         })}
 
-        <Pressable onPress={() => setPickerOpen(true)} style={styles.addExerciseBtn}>
+        <Pressable
+          onPress={() => setPickerOpen(true)}
+          style={styles.addExerciseBtn}
+        >
           <Ionicons name="add-circle-outline" size={20} color={COLORS.accent} />
           <Text style={styles.addExerciseText}>Добави упражнение</Text>
         </Pressable>
@@ -174,27 +232,46 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
               <View
                 style={[
                   styles.restProgressFill,
-                  { width: `${Math.min(100, (restRemaining / restTotal) * 100)}%` },
+                  {
+                    width: `${Math.min(100, (restRemaining / restTotal) * 100)}%`,
+                  },
                 ]}
               />
             </View>
             <View style={styles.restRow}>
-              <View>
-                <Text style={styles.restLabel}>Почивка</Text>
-                <Text style={styles.restTime}>{formatDuration(restRemaining)}</Text>
-              </View>
+              <Pressable onPress={() => setTimerModalOpen(true)}>
+                <View style={styles.restLabelRow}>
+                  <Text style={styles.restLabel}>Почивка</Text>
+                  <Ionicons
+                    name="options-outline"
+                    size={13}
+                    color={COLORS.textMuted}
+                  />
+                </View>
+                <Text style={styles.restTime}>
+                  {formatDuration(restRemaining)}
+                </Text>
+              </Pressable>
               <View style={styles.restControls}>
-                <Pressable onPress={() => adjustRest(-15)} style={styles.restBtn}>
+                <Pressable
+                  onPress={() => adjustRest(-15)}
+                  style={styles.restBtn}
+                >
                   <Text style={styles.restBtnText}>−15с</Text>
                 </Pressable>
-                <Pressable onPress={() => adjustRest(30)} style={styles.restBtn}>
+                <Pressable
+                  onPress={() => adjustRest(30)}
+                  style={styles.restBtn}
+                >
                   <Text style={styles.restBtnText}>+30с</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => setRestEndsAt(null)}
                   style={[styles.restBtn, styles.restSkip]}
                 >
-                  <Text style={[styles.restBtnText, { color: COLORS.accentText }]}>
+                  <Text
+                    style={[styles.restBtnText, { color: COLORS.accentText }]}
+                  >
                     Пропусни
                   </Text>
                 </Pressable>
@@ -203,6 +280,12 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
           </View>
         </View>
       ) : null}
+
+      <RestTimerSettingsModal
+        visible={timerModalOpen}
+        onClose={() => setTimerModalOpen(false)}
+        onStartNow={triggerRestCountdown}
+      />
 
       <Modal
         visible={pickerOpen}
@@ -213,7 +296,10 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
         <SafeAreaView style={styles.pickerSafe} edges={['top', 'bottom']}>
           <View style={styles.pickerHeader}>
             <Text style={styles.pickerTitle}>Добави упражнение</Text>
-            <Pressable onPress={() => setPickerOpen(false)} style={styles.pickerClose}>
+            <Pressable
+              onPress={() => setPickerOpen(false)}
+              style={styles.pickerClose}
+            >
               <Ionicons name="close" size={22} color={COLORS.text} />
             </Pressable>
           </View>
@@ -223,6 +309,7 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
             showsVerticalScrollIndicator={false}
           >
             <ExerciseLibrary
+              autoSelectCreated
               onSelect={(ex) => {
                 addActiveExercise(ex.id);
                 setPickerOpen(false);
@@ -256,8 +343,15 @@ function ExerciseCard({
       <View style={styles.cardHeader}>
         <View style={styles.cardTitleWrap}>
           <Text style={styles.cardTitle}>{meta.name}</Text>
-          <View style={styles.tag}>
-            <Text style={styles.tagText}>{meta.muscleGroup}</Text>
+          <View style={styles.tagRow}>
+            <View style={styles.tag}>
+              <Text style={styles.tagText}>{meta.muscleGroup}</Text>
+            </View>
+            {meta.isCustom ? (
+              <View style={styles.customTag}>
+                <Text style={styles.customTagText}>МОЕ</Text>
+              </View>
+            ) : null}
           </View>
         </View>
         <Pressable
@@ -266,7 +360,11 @@ function ExerciseCard({
           style={styles.iconBtn}
           accessibilityLabel="Анатомия и техника"
         >
-          <Ionicons name="information-circle-outline" size={22} color={COLORS.accent} />
+          <Ionicons
+            name="information-circle-outline"
+            size={22}
+            color={COLORS.accent}
+          />
         </Pressable>
         <Pressable
           onPress={() =>
@@ -336,7 +434,11 @@ function SetRow({
 
   const handleToggle = () => {
     if (!set.completed) {
-      toggleActiveSet(entryId, set.id, prev ? { weight: prevWeight, reps: prevReps } : undefined);
+      toggleActiveSet(
+        entryId,
+        set.id,
+        prev ? { weight: prevWeight, reps: prevReps } : undefined
+      );
       onCompleted();
     } else {
       toggleActiveSet(entryId, set.id);
@@ -354,7 +456,10 @@ function SetRow({
         style={{ flex: 1.3 }}
         disabled={!prev || set.completed}
         onPress={() =>
-          updateActiveSet(entryId, set.id, { weight: prevWeight, reps: prevReps })
+          updateActiveSet(entryId, set.id, {
+            weight: prevWeight,
+            reps: prevReps,
+          })
         }
       >
         <Text style={styles.prevText} numberOfLines={1}>
@@ -405,16 +510,49 @@ const styles = StyleSheet.create({
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
+    gap: SPACING.sm,
     paddingHorizontal: SPACING.xl,
     paddingVertical: SPACING.md,
   },
   timerWrap: { flex: 1 },
-  workoutTitle: { color: COLORS.textSecondary, fontSize: 13, fontWeight: '600' },
-  timer: { color: COLORS.text, fontSize: 28, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  workoutTitle: {
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  timer: {
+    color: COLORS.text,
+    fontSize: 26,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  restPresetBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 40,
+    paddingHorizontal: 10,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  restPresetBtnActive: {
+    backgroundColor: COLORS.accentMuted,
+    borderColor: COLORS.accentBorder,
+  },
+  restPresetText: {
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  restPresetTextActive: {
+    color: COLORS.accent,
+  },
   finishBtn: {
-    paddingHorizontal: 18,
-    height: 42,
+    paddingHorizontal: 16,
+    height: 40,
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.accent,
     alignItems: 'center',
@@ -437,17 +575,42 @@ const styles = StyleSheet.create({
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   cardTitleWrap: { flex: 1, gap: 6 },
   cardTitle: { color: COLORS.text, fontSize: 17, fontWeight: '800' },
+  tagRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   tag: {
-    alignSelf: 'flex-start',
     paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: RADIUS.pill,
     backgroundColor: COLORS.accentMuted,
   },
   tagText: { color: COLORS.accent, fontSize: 11, fontWeight: '800' },
+  customTag: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.proteinMuted,
+  },
+  customTagText: {
+    color: COLORS.protein,
+    fontSize: 9.5,
+    fontWeight: '800',
+  },
   iconBtn: { padding: 4 },
-  tableHead: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, marginTop: 4 },
-  th: { color: COLORS.textMuted, fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
+  tableHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginTop: 4,
+  },
+  th: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
   setRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -456,7 +619,12 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   setRowDone: { backgroundColor: COLORS.accentMuted },
-  setNum: { color: COLORS.textSecondary, fontSize: 15, fontWeight: '800', textAlign: 'center' },
+  setNum: {
+    color: COLORS.textSecondary,
+    fontSize: 15,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
   prevText: { color: COLORS.textMuted, fontSize: 13, fontWeight: '600' },
   input: {
     flex: 1,
@@ -537,9 +705,23 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   restProgressFill: { height: 4, backgroundColor: COLORS.accent },
-  restRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  restRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  restLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   restLabel: { color: COLORS.textSecondary, fontSize: 12, fontWeight: '700' },
-  restTime: { color: COLORS.text, fontSize: 26, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  restTime: {
+    color: COLORS.text,
+    fontSize: 26,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
   restControls: { flexDirection: 'row', gap: 6 },
   restBtn: {
     paddingHorizontal: 12,
@@ -569,5 +751,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pickerContent: { paddingHorizontal: SPACING.xl, paddingBottom: SPACING.xxxl },
+  pickerContent: {
+    paddingHorizontal: SPACING.xl,
+    paddingBottom: SPACING.xxxl,
+  },
 });

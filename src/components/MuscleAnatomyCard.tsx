@@ -162,7 +162,7 @@ export function MuscleAnatomyCard({
         ) : null}
       </View>
 
-      {showTips ? (
+      {showTips && exercise.instructions.length > 0 ? (
         <View style={styles.tips}>
           <Text style={styles.tipsTitle}>Техника на изпълнение</Text>
           {exercise.instructions.map((line, i) => (
