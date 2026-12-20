@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CircularProgress } from '../../src/components/CircularProgress';
 import { MacroProgressBar } from '../../src/components/MacroProgressBar';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
+import { StreakBannerCard } from '../../src/components/StreakBannerCard';
 import {
   useStepCounter,
   type HealthConnectUiState,
@@ -30,6 +31,7 @@ import {
   getGoalLabel,
 } from '../../src/utils/nutritionCalculator';
 import { getSessionSetCount, getSessionVolume } from '../../src/utils/workoutStats';
+import { calculateDailyWaterGoalMl } from '../../src/utils/streakStats';
 
 function getStepCaption(
   status: StepSensorStatus,
@@ -129,7 +131,7 @@ export default function TodayScreen() {
     setEditingGoal(false);
   };
 
-  const waterGoalMl = Math.round((profile.weightKg * 35) / 100) * 100;
+  const waterGoalMl = calculateDailyWaterGoalMl(profile.weightKg);
   const waterProgress =
     waterGoalMl > 0 ? Math.min(1, todayActivity.waterMl / waterGoalMl) : 0;
 
@@ -168,6 +170,8 @@ export default function TodayScreen() {
             />
           </Pressable>
         </View>
+
+        <StreakBannerCard variant="compact" />
 
         {/* Calorie Balance Card */}
         <View style={styles.card}>

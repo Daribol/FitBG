@@ -4,8 +4,10 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { HydrationTrendsCard } from '../../src/components/HydrationTrendsCard';
 import { NutritionTrendsCard } from '../../src/components/NutritionTrendsCard';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
+import { StreakBannerCard } from '../../src/components/StreakBannerCard';
 import { WeightTrackerCard } from '../../src/components/WeightTrackerCard';
 import { useTodayDate } from '../../src/hooks/useTodayDate';
 import { useFitnessStore } from '../../src/store/useFitnessStore';
@@ -164,16 +166,20 @@ export default function ProgressScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScreenHeader
         title="Прогрес"
-        subtitle="Тенденции за тегло, хранене, крачки и сила"
+        subtitle="Постоянство, тегло, хранене, вода и сила"
       />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        <StreakBannerCard variant="detailed" />
+
         <WeightTrackerCard />
 
         <NutritionTrendsCard />
+
+        <HydrationTrendsCard />
 
         {/* Body Metrics Card */}
         <View style={styles.card}>
