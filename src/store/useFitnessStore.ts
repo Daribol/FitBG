@@ -45,6 +45,10 @@ import {
   extractRoutineDraftItems,
 } from '../utils/routineHelpers';
 import { parseNumber } from '../utils/workoutStats';
+import {
+  evaluateSetPersonalRecord,
+  getExerciseHistoricalBest,
+} from '../utils/plateCalculator';
 
 export function getConfiguredDailyAiScanLimit(): number {
   const raw = process.env.EXPO_PUBLIC_DAILY_AI_SCAN_LIMIT?.trim();
@@ -999,7 +1003,7 @@ export const useFitnessStore = create<FitnessState>()(
       },
 
       finishWorkout: () => {
-        const { activeWorkout, exercises } = get();
+        const { activeWorkout, exercises, workoutSessions } = get();
         if (!activeWorkout) return null;
 
         const entries = activeWorkout.exercises
@@ -1040,6 +1044,22 @@ export const useFitnessStore = create<FitnessState>()(
           0
         );
 
+        const prExerciseNames: string[] = [];
+        for (const entry of entries) {
+          const histBest = getExerciseHistoricalBest(
+            workoutSessions,
+            entry.exerciseId
+          );
+          if (!histBest) continue;
+          const hitPr = entry.sets.some(
+            (s) =>
+              evaluateSetPersonalRecord(s.weightKg, s.reps, histBest).isPr
+          );
+          if (hitPr && !prExerciseNames.includes(entry.exerciseName)) {
+            prExerciseNames.push(entry.exerciseName);
+          }
+        }
+
         set((state) => ({
           lastLocalMutationAt: now,
           activeWorkout: null,
@@ -1062,6 +1082,8 @@ export const useFitnessStore = create<FitnessState>()(
           totalVolumeKg,
           setsCompleted,
           exercisesCount: entries.length,
+          prsCount: prExerciseNames.length,
+          prExerciseNames,
         };
       },
 

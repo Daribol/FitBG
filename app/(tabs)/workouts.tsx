@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActiveWorkoutView } from '../../src/components/ActiveWorkoutView';
 import { ExerciseDetailModal } from '../../src/components/ExerciseDetailModal';
 import { ExerciseLibrary } from '../../src/components/ExerciseLibrary';
+import { PlateCalculatorModal } from '../../src/components/PlateCalculatorModal';
 import { RestTimerSettingsModal } from '../../src/components/RestTimerSettingsModal';
 import { RoutineBuilderModal } from '../../src/components/RoutineBuilderModal';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
@@ -37,6 +38,7 @@ export default function WorkoutsScreen() {
     routine: WorkoutRoutine | null;
   }>({ visible: false, mode: 'create', routine: null });
   const [timerSettingsOpen, setTimerSettingsOpen] = useState(false);
+  const [plateCalcOpen, setPlateCalcOpen] = useState(false);
   const [summary, setSummary] = useState<WorkoutSummary | null>(null);
 
   const openRoutineBuilder = (
@@ -214,14 +216,14 @@ export default function WorkoutsScreen() {
                   <Text style={styles.freeBtnText}>+ Започни свободна тренировка</Text>
                 </Pressable>
 
-                <Pressable
-                  onPress={() => setTimerSettingsOpen(true)}
-                  style={({ pressed }) => [
-                    styles.restSettingBar,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <View style={styles.restSettingLeft}>
+                <View style={styles.toolsRow}>
+                  <Pressable
+                    onPress={() => setTimerSettingsOpen(true)}
+                    style={({ pressed }) => [
+                      styles.toolCard,
+                      pressed && styles.pressed,
+                    ]}
+                  >
                     <View style={styles.restIconWrap}>
                       <Ionicons
                         name="timer-outline"
@@ -229,20 +231,37 @@ export default function WorkoutsScreen() {
                         color={COLORS.accent}
                       />
                     </View>
-                    <View>
-                      <Text style={styles.restSettingTitle}>
-                        Таймер за почивка
-                      </Text>
-                      <Text style={styles.restSettingSub}>
-                        {formatRestClock(restTimerSeconds)} мин ·{' '}
-                        {autoStartRestTimer ? 'Авто старт' : 'Ръчен старт'}
+                    <View style={styles.toolTextCol}>
+                      <Text style={styles.restSettingTitle}>Почивка</Text>
+                      <Text style={styles.restSettingSub} numberOfLines={1}>
+                        {formatRestClock(restTimerSeconds)} ·{' '}
+                        {autoStartRestTimer ? 'Авто' : 'Ръчно'}
                       </Text>
                     </View>
-                  </View>
-                  <View style={styles.restChangePill}>
-                    <Text style={styles.restChangeText}>Настрой</Text>
-                  </View>
-                </Pressable>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => setPlateCalcOpen(true)}
+                    style={({ pressed }) => [
+                      styles.toolCard,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View style={styles.plateIconWrap}>
+                      <Ionicons
+                        name="disc-outline"
+                        size={18}
+                        color={COLORS.protein}
+                      />
+                    </View>
+                    <View style={styles.toolTextCol}>
+                      <Text style={styles.restSettingTitle}>Дискове</Text>
+                      <Text style={styles.restSettingSub} numberOfLines={1}>
+                        Щанга / Машина
+                      </Text>
+                    </View>
+                  </Pressable>
+                </View>
 
                 <Text style={styles.sectionTitle}>Готови програми</Text>
                 {readyRoutines.map(renderRoutine)}
@@ -281,6 +300,10 @@ export default function WorkoutsScreen() {
         visible={timerSettingsOpen}
         onClose={() => setTimerSettingsOpen(false)}
       />
+      <PlateCalculatorModal
+        visible={plateCalcOpen}
+        onClose={() => setPlateCalcOpen(false)}
+      />
 
       <Modal
         visible={summary !== null}
@@ -301,6 +324,24 @@ export default function WorkoutsScreen() {
               <SummaryStat label="Серии" value={String(summary?.setsCompleted ?? 0)} />
               <SummaryStat label="Време" value={`${summary?.durationMin ?? 0} мин`} />
             </View>
+            {(summary?.prsCount ?? 0) > 0 ? (
+              <View style={styles.prSummaryBanner}>
+                <View style={styles.prSummaryTop}>
+                  <Ionicons name="trophy" size={16} color={COLORS.carbs} />
+                  <Text style={styles.prSummaryTitle}>
+                    {summary?.prsCount}{' '}
+                    {summary?.prsCount === 1
+                      ? 'нов личен рекорд!'
+                      : 'нови лични рекорда!'}
+                  </Text>
+                </View>
+                {summary?.prExerciseNames?.length ? (
+                  <Text style={styles.prSummaryList} numberOfLines={2}>
+                    {summary.prExerciseNames.join(' · ')}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
             <Pressable
               onPress={() => {
                 setSummary(null);
@@ -361,6 +402,61 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   freeBtnText: { color: COLORS.accentText, fontSize: 17, fontWeight: '800' },
+  toolsRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  toolCard: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md,
+  },
+  toolTextCol: {
+    flex: 1,
+  },
+  plateIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.proteinMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  prSummaryBanner: {
+    alignSelf: 'stretch',
+    backgroundColor: COLORS.carbsMuted,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    marginBottom: SPACING.sm,
+    alignItems: 'center',
+    gap: 2,
+  },
+  prSummaryTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  prSummaryTitle: {
+    color: COLORS.carbs,
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  prSummaryList: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
   restSettingBar: {
     flexDirection: 'row',
     alignItems: 'center',

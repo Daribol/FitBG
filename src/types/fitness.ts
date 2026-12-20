@@ -156,6 +156,8 @@ export interface WorkoutSummary {
   totalVolumeKg: number;
   setsCompleted: number;
   exercisesCount: number;
+  prsCount?: number;
+  prExerciseNames?: string[];
 }
 
 export interface FoodLogIngredient {

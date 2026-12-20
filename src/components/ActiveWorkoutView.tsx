@@ -23,11 +23,18 @@ import type {
 } from '../types/fitness';
 import { formatRestClock } from '../utils/customExercise';
 import {
+  evaluateSetPersonalRecord,
+  type ExerciseHistoricalBest,
+  getExerciseHistoricalBest,
+} from '../utils/plateCalculator';
+import {
   formatDuration,
   formatKg,
   getLastSetsForExercise,
+  parseNumber,
 } from '../utils/workoutStats';
 import { ExerciseLibrary } from './ExerciseLibrary';
+import { PlateCalculatorModal } from './PlateCalculatorModal';
 import { RestTimerSettingsModal } from './RestTimerSettingsModal';
 
 interface Props {
@@ -42,6 +49,7 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
   const restTimerSeconds = useFitnessStore((s) => s.restTimerSeconds);
   const autoStartRestTimer = useFitnessStore((s) => s.autoStartRestTimer);
   const addActiveExercise = useFitnessStore((s) => s.addActiveExercise);
+  const updateActiveSet = useFitnessStore((s) => s.updateActiveSet);
   const finishWorkout = useFitnessStore((s) => s.finishWorkout);
   const discardWorkout = useFitnessStore((s) => s.discardWorkout);
 
@@ -51,6 +59,13 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
   const [restTotal, setRestTotal] = useState(restTimerSeconds);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [timerModalOpen, setTimerModalOpen] = useState(false);
+  const [plateCalc, setPlateCalc] = useState<{
+    visible: boolean;
+    entryId?: string;
+    exerciseTitle?: string;
+    initialWeightKg: number;
+    initialBarKg: number;
+  }>({ visible: false, initialWeightKg: 60, initialBarKg: 20 });
 
   const setRestEndsAt = (value: number | null) => {
     restEndsAtRef.current = value;
@@ -159,6 +174,24 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
         </View>
 
         <Pressable
+          onPress={() =>
+            setPlateCalc({
+              visible: true,
+              initialWeightKg: 60,
+              initialBarKg: 20,
+            })
+          }
+          style={styles.plateTopBtn}
+          accessibilityLabel="Калкулатор за дискове на щанга"
+        >
+          <Ionicons
+            name="disc-outline"
+            size={18}
+            color={COLORS.textSecondary}
+          />
+        </Pressable>
+
+        <Pressable
           onPress={() => setTimerModalOpen(true)}
           style={[
             styles.restPresetBtn,
@@ -199,14 +232,32 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
         {activeWorkout.exercises.map((entry) => {
           const meta = exerciseById.get(entry.exerciseId);
           if (!meta) return null;
+          const prevSets = getLastSetsForExercise(sessions, meta.id);
+          const histBest = getExerciseHistoricalBest(sessions, meta.id);
           return (
             <ExerciseCard
               key={entry.id}
               entry={entry}
               meta={meta}
-              previous={getLastSetsForExercise(sessions, meta.id)}
+              previous={prevSets}
+              historicalBest={histBest}
               onInfo={() => onInfo(meta)}
               onSetCompleted={handleSetCompleted}
+              onOpenPlateCalc={() => {
+                const openSet =
+                  entry.sets.find((s) => !s.completed) ??
+                  entry.sets[entry.sets.length - 1];
+                const typedW = openSet ? parseNumber(openSet.weight) : 0;
+                const fallbackW =
+                  prevSets[0]?.weightKg ?? histBest?.maxWeightKg ?? 60;
+                setPlateCalc({
+                  visible: true,
+                  entryId: entry.id,
+                  exerciseTitle: meta.name,
+                  initialWeightKg: typedW > 0 ? typedW : fallbackW,
+                  initialBarKg: meta.equipment === 'Машина' ? 0 : 20,
+                });
+              }}
             />
           );
         })}
@@ -287,6 +338,29 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
         onStartNow={triggerRestCountdown}
       />
 
+      <PlateCalculatorModal
+        visible={plateCalc.visible}
+        initialWeightKg={plateCalc.initialWeightKg}
+        initialBarKg={plateCalc.initialBarKg}
+        exerciseTitle={plateCalc.exerciseTitle}
+        onClose={() => setPlateCalc((prev) => ({ ...prev, visible: false }))}
+        onApplyWeight={
+          plateCalc.entryId
+            ? (appliedKg) => {
+                const targetEntry = activeWorkout.exercises.find(
+                  (e) => e.id === plateCalc.entryId
+                );
+                const targetSet = targetEntry?.sets.find((s) => !s.completed);
+                if (targetEntry && targetSet) {
+                  updateActiveSet(targetEntry.id, targetSet.id, {
+                    weight: formatKg(appliedKg),
+                  });
+                }
+              }
+            : undefined
+        }
+      />
+
       <Modal
         visible={pickerOpen}
         animationType="slide"
@@ -326,14 +400,18 @@ function ExerciseCard({
   entry,
   meta,
   previous,
+  historicalBest,
   onInfo,
   onSetCompleted,
+  onOpenPlateCalc,
 }: {
   entry: ActiveWorkoutExercise;
   meta: Exercise;
   previous: WorkoutSet[];
+  historicalBest: ExerciseHistoricalBest | null;
   onInfo: () => void;
   onSetCompleted: () => void;
+  onOpenPlateCalc: () => void;
 }) {
   const addActiveSet = useFitnessStore((s) => s.addActiveSet);
   const removeActiveExercise = useFitnessStore((s) => s.removeActiveExercise);
@@ -352,8 +430,29 @@ function ExerciseCard({
                 <Text style={styles.customTagText}>МОЕ</Text>
               </View>
             ) : null}
+            {historicalBest ? (
+              <View style={styles.prHeaderTag}>
+                <Ionicons name="trophy" size={10} color={COLORS.carbs} />
+                <Text style={styles.prHeaderTagText}>
+                  PR {formatKg(historicalBest.maxWeightKg)}×
+                  {historicalBest.bestRepsAtMaxWeight}
+                </Text>
+              </View>
+            ) : null}
           </View>
         </View>
+        <Pressable
+          onPress={onOpenPlateCalc}
+          hitSlop={8}
+          style={styles.iconBtn}
+          accessibilityLabel="Калкулатор за дискове"
+        >
+          <Ionicons
+            name="disc-outline"
+            size={21}
+            color={COLORS.textSecondary}
+          />
+        </Pressable>
         <Pressable
           onPress={onInfo}
           hitSlop={8}
@@ -400,6 +499,7 @@ function ExerciseCard({
           index={idx}
           set={set}
           prev={previous[idx] ?? previous[previous.length - 1]}
+          historicalBest={historicalBest}
           onCompleted={onSetCompleted}
         />
       ))}
@@ -417,12 +517,14 @@ function SetRow({
   index,
   set,
   prev,
+  historicalBest,
   onCompleted,
 }: {
   entryId: string;
   index: number;
   set: { id: string; weight: string; reps: string; completed: boolean };
   prev: WorkoutSet | undefined;
+  historicalBest: ExerciseHistoricalBest | null;
   onCompleted: () => void;
 }) {
   const updateActiveSet = useFitnessStore((s) => s.updateActiveSet);
@@ -431,6 +533,14 @@ function SetRow({
 
   const prevWeight = prev ? formatKg(prev.weightKg) : '';
   const prevReps = prev ? String(prev.reps) : '';
+
+  const effectiveWeight = parseNumber(set.weight);
+  const effectiveReps = Math.round(parseNumber(set.reps));
+  const prEval = evaluateSetPersonalRecord(
+    effectiveWeight,
+    effectiveReps,
+    historicalBest
+  );
 
   const handleToggle = () => {
     if (!set.completed) {
@@ -446,62 +556,83 @@ function SetRow({
   };
 
   return (
-    <Pressable
-      onLongPress={() => removeActiveSet(entryId, set.id)}
-      delayLongPress={600}
-      style={[styles.setRow, set.completed && styles.setRowDone]}
-    >
-      <Text style={[styles.setNum, { width: 28 }]}>{index + 1}</Text>
+    <View style={styles.setBlock}>
       <Pressable
-        style={{ flex: 1.3 }}
-        disabled={!prev || set.completed}
-        onPress={() =>
-          updateActiveSet(entryId, set.id, {
-            weight: prevWeight,
-            reps: prevReps,
-          })
-        }
+        onLongPress={() => removeActiveSet(entryId, set.id)}
+        delayLongPress={600}
+        style={[
+          styles.setRow,
+          set.completed && styles.setRowDone,
+          set.completed && prEval.isPr && styles.setRowPrDone,
+        ]}
       >
-        <Text style={styles.prevText} numberOfLines={1}>
-          {prev ? `${prevWeight} кг × ${prevReps}` : '—'}
-        </Text>
-      </Pressable>
-      <TextInput
-        value={set.weight}
-        onChangeText={(v) => updateActiveSet(entryId, set.id, { weight: v })}
-        placeholder={prevWeight || '0'}
-        placeholderTextColor={COLORS.textMuted}
-        keyboardType="decimal-pad"
-        selectTextOnFocus
-        editable={!set.completed}
-        style={[styles.input, set.completed && styles.inputDone]}
-        selectionColor={COLORS.accent}
-      />
-      <TextInput
-        value={set.reps}
-        onChangeText={(v) =>
-          updateActiveSet(entryId, set.id, { reps: v.replace(/[^0-9]/g, '') })
-        }
-        placeholder={prevReps || '0'}
-        placeholderTextColor={COLORS.textMuted}
-        keyboardType="number-pad"
-        selectTextOnFocus
-        editable={!set.completed}
-        style={[styles.input, set.completed && styles.inputDone]}
-        selectionColor={COLORS.accent}
-      />
-      <Pressable
-        onPress={handleToggle}
-        accessibilityLabel="Отметни серията"
-        style={[styles.checkBtn, set.completed && styles.checkBtnDone]}
-      >
-        <Ionicons
-          name="checkmark"
-          size={24}
-          color={set.completed ? COLORS.accentText : COLORS.textMuted}
+        <Text style={[styles.setNum, { width: 28 }]}>{index + 1}</Text>
+        <Pressable
+          style={{ flex: 1.3 }}
+          disabled={!prev || set.completed}
+          onPress={() =>
+            updateActiveSet(entryId, set.id, {
+              weight: prevWeight,
+              reps: prevReps,
+            })
+          }
+        >
+          <Text style={styles.prevText} numberOfLines={1}>
+            {prev ? `${prevWeight} кг × ${prevReps}` : '—'}
+          </Text>
+        </Pressable>
+        <TextInput
+          value={set.weight}
+          onChangeText={(v) => updateActiveSet(entryId, set.id, { weight: v })}
+          placeholder={prevWeight || '0'}
+          placeholderTextColor={COLORS.textMuted}
+          keyboardType="decimal-pad"
+          selectTextOnFocus
+          editable={!set.completed}
+          style={[styles.input, set.completed && styles.inputDone]}
+          selectionColor={COLORS.accent}
         />
+        <TextInput
+          value={set.reps}
+          onChangeText={(v) =>
+            updateActiveSet(entryId, set.id, { reps: v.replace(/[^0-9]/g, '') })
+          }
+          placeholder={prevReps || '0'}
+          placeholderTextColor={COLORS.textMuted}
+          keyboardType="number-pad"
+          selectTextOnFocus
+          editable={!set.completed}
+          style={[styles.input, set.completed && styles.inputDone]}
+          selectionColor={COLORS.accent}
+        />
+        <Pressable
+          onPress={handleToggle}
+          accessibilityLabel="Отметни серията"
+          style={[styles.checkBtn, set.completed && styles.checkBtnDone]}
+        >
+          <Ionicons
+            name="checkmark"
+            size={24}
+            color={set.completed ? COLORS.accentText : COLORS.textMuted}
+          />
+        </Pressable>
       </Pressable>
-    </Pressable>
+
+      {prEval.isPr ? (
+        <View
+          style={[
+            styles.prSetBanner,
+            set.completed ? styles.prSetBannerDone : styles.prSetBannerDraft,
+          ]}
+        >
+          <Ionicons name="trophy" size={12} color={COLORS.carbs} />
+          <Text style={styles.prSetBannerText}>
+            {set.completed ? 'НОВ ЛИЧЕН РЕКОРД!' : 'Заявка за рекорд'} · 1RM ~
+            {Math.round(prEval.estimated1RM)} кг
+          </Text>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -522,9 +653,19 @@ const styles = StyleSheet.create({
   },
   timer: {
     color: COLORS.text,
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
+  },
+  plateTopBtn: {
+    width: 38,
+    height: 40,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   restPresetBtn: {
     flexDirection: 'row',
@@ -578,7 +719,22 @@ const styles = StyleSheet.create({
   tagRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
+  },
+  prHeaderTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.carbsMuted,
+  },
+  prHeaderTagText: {
+    color: COLORS.carbs,
+    fontSize: 10,
+    fontWeight: '800',
   },
   tag: {
     paddingHorizontal: 9,
@@ -611,6 +767,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textTransform: 'uppercase',
   },
+  setBlock: {
+    gap: 3,
+  },
   setRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -619,6 +778,31 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   setRowDone: { backgroundColor: COLORS.accentMuted },
+  setRowPrDone: {
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.45)',
+  },
+  prSetBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
+    marginLeft: 28,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADIUS.pill,
+  },
+  prSetBannerDone: {
+    backgroundColor: COLORS.carbsMuted,
+  },
+  prSetBannerDraft: {
+    backgroundColor: COLORS.surfaceElevated,
+  },
+  prSetBannerText: {
+    color: COLORS.carbs,
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
   setNum: {
     color: COLORS.textSecondary,
     fontSize: 15,
