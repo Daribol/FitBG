@@ -14,6 +14,7 @@ import { useFitnessStore } from '../../src/store/useFitnessStore';
 import { COLORS, RADIUS, SPACING } from '../../src/theme/colors';
 import type { Exercise, WorkoutRoutine, WorkoutSummary } from '../../src/types/fitness';
 import { formatRestClock } from '../../src/utils/customExercise';
+import type { RoutineBuilderMode } from '../../src/utils/routineHelpers';
 import { formatKg } from '../../src/utils/workoutStats';
 
 type Segment = 'routines' | 'exercises' | 'history';
@@ -30,9 +31,24 @@ export default function WorkoutsScreen() {
 
   const [segment, setSegment] = useState<Segment>('routines');
   const [detailExercise, setDetailExercise] = useState<Exercise | null>(null);
-  const [builderOpen, setBuilderOpen] = useState(false);
+  const [builderState, setBuilderState] = useState<{
+    visible: boolean;
+    mode: RoutineBuilderMode;
+    routine: WorkoutRoutine | null;
+  }>({ visible: false, mode: 'create', routine: null });
   const [timerSettingsOpen, setTimerSettingsOpen] = useState(false);
   const [summary, setSummary] = useState<WorkoutSummary | null>(null);
+
+  const openRoutineBuilder = (
+    mode: RoutineBuilderMode,
+    routine: WorkoutRoutine | null = null
+  ) => {
+    setBuilderState({ visible: true, mode, routine });
+  };
+
+  const closeRoutineBuilder = () => {
+    setBuilderState((prev) => ({ ...prev, visible: false }));
+  };
 
   const exerciseById = useMemo(() => new Map(exercises.map((e) => [e.id, e])), [exercises]);
   const readyRoutines = routines.filter((r) => !r.isCustom);
@@ -64,10 +80,55 @@ export default function WorkoutsScreen() {
         <View style={styles.metaRight}>
           <Text style={styles.meta}>~{routine.estimatedMinutes} мин</Text>
           {routine.isCustom ? (
-            <Pressable onPress={() => confirmDelete(routine)} hitSlop={8}>
-              <Ionicons name="trash-outline" size={18} color={COLORS.danger} />
+            <View style={styles.routineActionsRow}>
+              <Pressable
+                onPress={() => openRoutineBuilder('edit', routine)}
+                hitSlop={6}
+                style={styles.routineIconBtn}
+                accessibilityLabel={`Редактирай ${routine.title}`}
+              >
+                <Ionicons
+                  name="create-outline"
+                  size={18}
+                  color={COLORS.accent}
+                />
+              </Pressable>
+              <Pressable
+                onPress={() => openRoutineBuilder('duplicate', routine)}
+                hitSlop={6}
+                style={styles.routineIconBtn}
+                accessibilityLabel={`Дублирай ${routine.title}`}
+              >
+                <Ionicons
+                  name="copy-outline"
+                  size={17}
+                  color={COLORS.protein}
+                />
+              </Pressable>
+              <Pressable
+                onPress={() => confirmDelete(routine)}
+                hitSlop={6}
+                style={styles.routineIconBtn}
+                accessibilityLabel={`Изтрий ${routine.title}`}
+              >
+                <Ionicons
+                  name="trash-outline"
+                  size={17}
+                  color={COLORS.danger}
+                />
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              onPress={() => openRoutineBuilder('duplicate', routine)}
+              hitSlop={6}
+              style={styles.duplicatePill}
+              accessibilityLabel={`Копирай и персонализирай ${routine.title}`}
+            >
+              <Ionicons name="copy-outline" size={13} color={COLORS.protein} />
+              <Text style={styles.duplicatePillText}>Копирай</Text>
             </Pressable>
-          ) : null}
+          )}
         </View>
       </View>
       <Text style={styles.routineTitle}>{routine.title}</Text>
@@ -85,7 +146,9 @@ export default function WorkoutsScreen() {
                 {ex.name}
               </Text>
               <Text style={styles.previewSets}>
-                {routine.isCustom ? `${sets} сер.` : `${sets}×${routine.defaultReps}`}
+                {routine.defaultReps
+                  ? `${sets}×${routine.defaultReps}`
+                  : `${sets} сер.`}
               </Text>
             </View>
           );
@@ -188,7 +251,10 @@ export default function WorkoutsScreen() {
                   <Text style={styles.sectionTitle}>Моите програми</Text>
                 </View>
                 {customRoutines.map(renderRoutine)}
-                <Pressable onPress={() => setBuilderOpen(true)} style={styles.createBtn}>
+                <Pressable
+                  onPress={() => openRoutineBuilder('create')}
+                  style={styles.createBtn}
+                >
                   <Ionicons name="add" size={20} color={COLORS.accent} />
                   <Text style={styles.createBtnText}>+ Създай собствена програма</Text>
                 </Pressable>
@@ -205,7 +271,12 @@ export default function WorkoutsScreen() {
       )}
 
       <ExerciseDetailModal exercise={detailExercise} onClose={() => setDetailExercise(null)} />
-      <RoutineBuilderModal visible={builderOpen} onClose={() => setBuilderOpen(false)} />
+      <RoutineBuilderModal
+        visible={builderState.visible}
+        mode={builderState.mode}
+        initialRoutine={builderState.routine}
+        onClose={closeRoutineBuilder}
+      />
       <RestTimerSettingsModal
         visible={timerSettingsOpen}
         onClose={() => setTimerSettingsOpen(false)}
@@ -356,7 +427,38 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  metaRight: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
+  metaRight: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
+  routineActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  routineIconBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  duplicatePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.proteinMuted,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.3)',
+  },
+  duplicatePillText: {
+    color: COLORS.protein,
+    fontSize: 11,
+    fontWeight: '800',
+  },
   levelPill: {
     paddingHorizontal: 10,
     paddingVertical: 4,

@@ -39,6 +39,11 @@ import {
 } from '../utils/nutritionCalculator';
 import { cloneFoodLogsToDate } from '../utils/nutritionCalendar';
 import { roundWeightKg, upsertWeightEntry } from '../utils/weightStats';
+import {
+  buildDuplicateRoutineTitle,
+  buildRoutinePayload,
+  extractRoutineDraftItems,
+} from '../utils/routineHelpers';
 import { parseNumber } from '../utils/workoutStats';
 
 export function getConfiguredDailyAiScanLimit(): number {
@@ -196,7 +201,12 @@ interface FitnessState {
   discardWorkout: () => void;
 
   // Custom routines, custom exercises & rest timer
-  addRoutine: (routine: Omit<WorkoutRoutine, 'id' | 'isCustom'>) => void;
+  addRoutine: (routine: Omit<WorkoutRoutine, 'id' | 'isCustom'>) => WorkoutRoutine;
+  updateRoutine: (
+    id: string,
+    updates: Omit<WorkoutRoutine, 'id' | 'isCustom'>
+  ) => void;
+  duplicateRoutine: (id: string, customTitle?: string) => WorkoutRoutine | null;
   removeRoutine: (id: string) => void;
   addCustomExercise: (input: CustomExerciseInput) => Exercise;
   updateCustomExercise: (
@@ -1058,12 +1068,48 @@ export const useFitnessStore = create<FitnessState>()(
       discardWorkout: () => set({ activeWorkout: null }),
 
       addRoutine: (routine) => {
+        const created: WorkoutRoutine = {
+          ...routine,
+          id: makeId('routine-custom'),
+          isCustom: true,
+        };
         set((state) => ({
-          routines: [
-            ...state.routines,
-            { ...routine, id: makeId('routine-custom'), isCustom: true },
-          ],
+          routines: [...state.routines, created],
         }));
+        return created;
+      },
+
+      updateRoutine: (id, updates) => {
+        set((state) => ({
+          routines: state.routines.map((r) =>
+            r.id === id && r.isCustom
+              ? { ...updates, id, isCustom: true }
+              : r
+          ),
+        }));
+      },
+
+      duplicateRoutine: (id, customTitle) => {
+        const { routines, exercises } = get();
+        const source = routines.find((r) => r.id === id);
+        if (!source) return null;
+        const payload = buildRoutinePayload({
+          title: customTitle?.trim() || buildDuplicateRoutineTitle(source.title),
+          level: source.level,
+          defaultReps: source.defaultReps,
+          items: extractRoutineDraftItems(source),
+          catalog: exercises,
+          daysPerWeek: source.daysPerWeek,
+        });
+        const created: WorkoutRoutine = {
+          ...payload,
+          id: makeId('routine-custom'),
+          isCustom: true,
+        };
+        set((state) => ({
+          routines: [...state.routines, created],
+        }));
+        return created;
       },
 
       removeRoutine: (id) => {
