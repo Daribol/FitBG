@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 
 import { roundMacro } from '../../data/foods';
+import { useTodayDate } from '../../hooks/useTodayDate';
 import {
   analyzeMealPhotoWithAi,
   compressMealImageForAi,
@@ -77,9 +78,10 @@ export function AiMealScanTab({
   const addFoodLog = useFitnessStore((s) => s.addFoodLog);
   const aiScanUsage = useFitnessStore((s) => s.aiScanUsage);
   const dailyAiScanLimit = useFitnessStore((s) => s.dailyAiScanLimit);
+  const { todayKey: realTodayKey } = useTodayDate();
   const aiQuota = useMemo(
-    () => getTodayAiScanStats(aiScanUsage, dailyAiScanLimit, todayKey),
-    [aiScanUsage, dailyAiScanLimit, todayKey]
+    () => getTodayAiScanStats(aiScanUsage, dailyAiScanLimit, realTodayKey),
+    [aiScanUsage, dailyAiScanLimit, realTodayKey]
   );
   const endpointConfigured = isAiEndpointConfigured();
 

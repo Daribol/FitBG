@@ -19,6 +19,7 @@ import type {
   Exercise,
   FoodItem,
   FoodLog,
+  MealType,
   NutritionCalculationInput,
   UserProfile,
   WeightEntry,
@@ -36,6 +37,7 @@ import {
   calculateStepCalories,
   getTodayDateKey,
 } from '../utils/nutritionCalculator';
+import { cloneFoodLogsToDate } from '../utils/nutritionCalendar';
 import { roundWeightKg, upsertWeightEntry } from '../utils/weightStats';
 import { parseNumber } from '../utils/workoutStats';
 
@@ -133,6 +135,11 @@ interface FitnessState {
     updates: Partial<Omit<FoodLog, 'id'>>
   ) => void;
   removeFoodLog: (id: string) => void;
+  copyFoodLogsFromDate: (
+    sourceDateKey: string,
+    targetDateKey: string,
+    meal?: MealType
+  ) => number;
   addCustomFood: (food: Omit<FoodItem, 'id' | 'isCustom'>) => FoodItem;
   removeCustomFood: (id: string) => void;
   saveBarcodeFood: (
@@ -149,7 +156,7 @@ interface FitnessState {
   setTodaySteps: (steps: number) => void;
   addTodaySteps: (deltaSteps: number) => void;
   setDailyStepGoal: (goal: number) => void;
-  addWater: (deltaMl: number) => void;
+  addWater: (deltaMl: number, dateKey?: string) => void;
 
   // Body weight history
   logWeight: (input: {
@@ -207,23 +214,36 @@ interface FitnessState {
   resetDemoData: () => void;
 }
 
-function getOrCreateTodayActivity(
+function getOrCreateActivityForDate(
   activities: Record<string, DailyActivity>,
+  dateKey: string,
   stepGoal: number,
   weightKg: number
 ): DailyActivity {
-  const today = getTodayDateKey();
-  const existing = activities[today];
+  const existing = activities[dateKey];
   if (existing) {
     return existing;
   }
   return {
-    date: today,
+    date: dateKey,
     steps: 0,
     stepGoal,
     caloriesFromSteps: calculateStepCalories(0, weightKg),
     waterMl: 0,
   };
+}
+
+function getOrCreateTodayActivity(
+  activities: Record<string, DailyActivity>,
+  stepGoal: number,
+  weightKg: number
+): DailyActivity {
+  return getOrCreateActivityForDate(
+    activities,
+    getTodayDateKey(),
+    stepGoal,
+    weightKg
+  );
 }
 
 function makeId(prefix: string): string {
@@ -483,6 +503,30 @@ export const useFitnessStore = create<FitnessState>()(
         }));
       },
 
+      copyFoodLogsFromDate: (sourceDateKey, targetDateKey, meal) => {
+        if (!sourceDateKey || !targetDateKey) return 0;
+        let copiedCount = 0;
+        const now = Date.now();
+        set((state) => {
+          const sourceLogs = state.foodLogs.filter(
+            (item) => item.date === sourceDateKey
+          );
+          const cloned = cloneFoodLogsToDate(
+            sourceLogs,
+            targetDateKey,
+            now,
+            meal
+          );
+          copiedCount = cloned.length;
+          if (copiedCount === 0) return state;
+          return {
+            lastLocalMutationAt: now,
+            foodLogs: [...cloned, ...state.foodLogs],
+          };
+        });
+        return copiedCount;
+      },
+
       addCustomFood: (food) => {
         const created: FoodItem = {
           ...food,
@@ -725,22 +769,23 @@ export const useFitnessStore = create<FitnessState>()(
         });
       },
 
-      addWater: (deltaMl) => {
-        const today = getTodayDateKey();
+      addWater: (deltaMl, dateKey) => {
+        const targetDate = dateKey?.trim() || getTodayDateKey();
         const now = Date.now();
         set((state) => {
-          const currentToday = getOrCreateTodayActivity(
+          const currentEntry = getOrCreateActivityForDate(
             state.dailyActivities,
+            targetDate,
             state.profile.dailyStepGoal,
             state.profile.weightKg
           );
-          const nextWater = Math.max(0, currentToday.waterMl + deltaMl);
+          const nextWater = Math.max(0, currentEntry.waterMl + deltaMl);
           return {
             lastLocalMutationAt: now,
             dailyActivities: {
               ...state.dailyActivities,
-              [today]: {
-                ...currentToday,
+              [targetDate]: {
+                ...currentEntry,
                 waterMl: nextWater,
               },
             },

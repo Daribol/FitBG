@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,11 +17,17 @@ import {
   type AddFoodMode,
 } from '../../src/components/nutrition/AddFoodModal';
 import { EditFoodLogModal } from '../../src/components/nutrition/EditFoodLogModal';
+import { NutritionDateStrip } from '../../src/components/nutrition/NutritionDateStrip';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
 import { useTodayDate } from '../../src/hooks/useTodayDate';
 import { useFitnessStore } from '../../src/store/useFitnessStore';
 import { COLORS, RADIUS, SPACING } from '../../src/theme/colors';
 import type { FoodLog, FoodSource, MealType } from '../../src/types/fitness';
+import {
+  formatDateKeyShortBg,
+  getDateKeyOffset,
+} from '../../src/utils/nutritionCalculator';
+import { formatSelectedDateHeaderBg } from '../../src/utils/nutritionCalendar';
 
 const MEALS: {
   type: MealType;
@@ -71,18 +78,43 @@ export default function NutritionScreen() {
   const foodLogs = useFitnessStore((s) => s.foodLogs);
   const dailyActivities = useFitnessStore((s) => s.dailyActivities);
   const removeFoodLog = useFitnessStore((s) => s.removeFoodLog);
+  const copyFoodLogsFromDate = useFitnessStore((s) => s.copyFoodLogsFromDate);
   const addWater = useFitnessStore((s) => s.addWater);
 
   const { todayKey, todayFormatted } = useTodayDate();
 
+  const [selectedOffset, setSelectedOffset] = useState<number>(0);
   const [modalVisible, setModalVisible] = useState(false);
   const [modalMeal, setModalMeal] = useState<MealType>('Обяд');
   const [modalMode, setModalMode] = useState<AddFoodMode>('search');
   const [editingLog, setEditingLog] = useState<FoodLog | null>(null);
 
+  const selectedDateInfo = useMemo(
+    () => formatSelectedDateHeaderBg(selectedOffset, todayKey),
+    [selectedOffset, todayKey]
+  );
+  const selectedDateKey = selectedDateInfo.dateKey;
+  const prevDateKey = useMemo(
+    () => getDateKeyOffset(selectedOffset - 1, todayKey),
+    [selectedOffset, todayKey]
+  );
+  const prevDayShortLabel =
+    selectedOffset === 0 ? 'вчера' : formatDateKeyShortBg(prevDateKey);
+
   const todaysLogs = useMemo(
-    () => foodLogs.filter((item) => item.date === todayKey),
-    [foodLogs, todayKey]
+    () => foodLogs.filter((item) => item.date === selectedDateKey),
+    [foodLogs, selectedDateKey]
+  );
+
+  const prevDayLogs = useMemo(
+    () => foodLogs.filter((item) => item.date === prevDateKey),
+    [foodLogs, prevDateKey]
+  );
+
+  const prevDayCalories = useMemo(
+    () =>
+      Math.round(prevDayLogs.reduce((sum, item) => sum + item.calories, 0)),
+    [prevDayLogs]
   );
 
   const totals = useMemo(() => {
@@ -103,7 +135,7 @@ export default function NutritionScreen() {
   const calorieProgress =
     calorieGoal > 0 ? Math.min(1, totals.calories / calorieGoal) : 0;
 
-  const todayWaterMl = dailyActivities[todayKey]?.waterMl ?? 0;
+  const todayWaterMl = dailyActivities[selectedDateKey]?.waterMl ?? 0;
   const waterGoalMl = Math.max(
     1500,
     Math.round((userProfile.weightKg * 35) / 100) * 100
@@ -117,17 +149,47 @@ export default function NutritionScreen() {
     setModalVisible(true);
   };
 
+  const handleCopyFullPreviousDay = () => {
+    if (prevDayLogs.length === 0) return;
+    if (todaysLogs.length > 0) {
+      Alert.alert(
+        'Копиране на хранения',
+        `Да добавя ли ${formatCountLabel(prevDayLogs.length)} (${prevDayCalories} kcal) от ${prevDayShortLabel} към текущия ден?`,
+        [
+          { text: 'Отказ', style: 'cancel' },
+          {
+            text: 'Копирай',
+            onPress: () => copyFoodLogsFromDate(prevDateKey, selectedDateKey),
+          },
+        ]
+      );
+      return;
+    }
+    copyFoodLogsFromDate(prevDateKey, selectedDateKey);
+  };
+
+  const headerSubtitleDate =
+    selectedOffset === 0 ? todayFormatted : selectedDateInfo.primary;
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScreenHeader
         title="Хранене"
-        subtitle={`${todayFormatted} · Цел ${calorieGoal} kcal`}
+        subtitle={`${headerSubtitleDate} · Цел ${calorieGoal} kcal`}
       />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        <NutritionDateStrip
+          foodLogs={foodLogs}
+          todayKey={todayKey}
+          selectedOffset={selectedOffset}
+          calorieGoal={calorieGoal}
+          onSelectOffset={setSelectedOffset}
+        />
+
         {/* Yazio-style Daily Calorie & Macro Progress Card */}
         <View style={styles.summaryCard}>
           <View style={styles.calorieHeroRow}>
@@ -305,7 +367,7 @@ export default function NutritionScreen() {
 
           <View style={styles.waterButtonsRow}>
             <Pressable
-              onPress={() => addWater(-250)}
+              onPress={() => addWater(-250, selectedDateKey)}
               disabled={todayWaterMl <= 0}
               style={({ pressed }) => [
                 styles.waterMinusBtn,
@@ -322,7 +384,7 @@ export default function NutritionScreen() {
             </Pressable>
 
             <Pressable
-              onPress={() => addWater(250)}
+              onPress={() => addWater(250, selectedDateKey)}
               style={({ pressed }) => [
                 styles.waterQuickBtn,
                 pressed && styles.btnPressed,
@@ -333,7 +395,7 @@ export default function NutritionScreen() {
             </Pressable>
 
             <Pressable
-              onPress={() => addWater(500)}
+              onPress={() => addWater(500, selectedDateKey)}
               style={({ pressed }) => [
                 styles.waterQuickBtnStrong,
                 pressed && styles.btnPressed,
@@ -345,6 +407,33 @@ export default function NutritionScreen() {
           </View>
         </View>
 
+        {/* Copy Full Day from Yesterday / Previous Day */}
+        {prevDayLogs.length > 0 ? (
+          <Pressable
+            onPress={handleCopyFullPreviousDay}
+            style={({ pressed }) => [
+              styles.copyDayCard,
+              pressed && styles.btnPressed,
+            ]}
+            accessibilityLabel={`Копирай всички ястия от ${prevDayShortLabel}`}
+          >
+            <View style={styles.copyDayIconBox}>
+              <Ionicons name="copy-outline" size={18} color={COLORS.protein} />
+            </View>
+            <View style={styles.copyDayTextCol}>
+              <Text style={styles.copyDayTitle}>
+                Копирай всички от {prevDayShortLabel}
+              </Text>
+              <Text style={styles.copyDaySub}>
+                {formatCountLabel(prevDayLogs.length)} · {prevDayCalories} kcal
+              </Text>
+            </View>
+            <View style={styles.copyDayBadge}>
+              <Text style={styles.copyDayBadgeText}>Копирай</Text>
+            </View>
+          </Pressable>
+        ) : null}
+
         {/* 4 Meal Sections: "Закуска", "Обяд", "Вечеря", "Снакс" */}
         {MEALS.map(({ type: meal, icon }) => {
           const mealItems = todaysLogs.filter((item) => item.meal === meal);
@@ -355,6 +444,12 @@ export default function NutritionScreen() {
           const mealProtein = mealItems.reduce(
             (sum, item) => sum + item.proteinG,
             0
+          );
+          const prevMealItems = prevDayLogs.filter(
+            (item) => item.meal === meal
+          );
+          const prevMealCalories = Math.round(
+            prevMealItems.reduce((sum, item) => sum + item.calories, 0)
           );
 
           return (
@@ -387,6 +482,30 @@ export default function NutritionScreen() {
                   <Text style={styles.mealAddBtnText}>+ Добави</Text>
                 </Pressable>
               </View>
+
+              {prevMealItems.length > 0 ? (
+                <Pressable
+                  onPress={() =>
+                    copyFoodLogsFromDate(prevDateKey, selectedDateKey, meal)
+                  }
+                  style={({ pressed }) => [
+                    styles.copyMealRow,
+                    pressed && styles.btnPressed,
+                  ]}
+                  accessibilityLabel={`Копирай ${meal.toLowerCase()} от ${prevDayShortLabel}`}
+                >
+                  <Ionicons
+                    name="copy-outline"
+                    size={14}
+                    color={COLORS.protein}
+                  />
+                  <Text style={styles.copyMealText} numberOfLines={1}>
+                    Копирай от {prevDayShortLabel} (
+                    {formatCountLabel(prevMealItems.length)} ·{' '}
+                    {prevMealCalories} kcal)
+                  </Text>
+                </Pressable>
+              ) : null}
 
               {mealItems.length === 0 ? (
                 <Text style={styles.mealEmpty}>
@@ -497,7 +616,7 @@ export default function NutritionScreen() {
         visible={modalVisible}
         initialMeal={modalMeal}
         initialMode={modalMode}
-        todayKey={todayKey}
+        todayKey={selectedDateKey}
         onClose={() => setModalVisible(false)}
       />
 
@@ -764,6 +883,68 @@ const styles = StyleSheet.create({
     color: COLORS.accentText,
     fontSize: 14,
     fontWeight: '800',
+  },
+  copyDayCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md,
+  },
+  copyDayIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.proteinMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  copyDayTextCol: {
+    flex: 1,
+    gap: 1,
+  },
+  copyDayTitle: {
+    color: COLORS.text,
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  copyDaySub: {
+    color: COLORS.textSecondary,
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  copyDayBadge: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.proteinMuted,
+  },
+  copyDayBadgeText: {
+    color: COLORS.protein,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  copyMealRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.proteinMuted,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.28)',
+  },
+  copyMealText: {
+    color: COLORS.protein,
+    fontSize: 11.5,
+    fontWeight: '700',
+    flexShrink: 1,
   },
   mealCard: {
     backgroundColor: COLORS.surface,

@@ -11,8 +11,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useTodayDate } from '../../hooks/useTodayDate';
 import { COLORS, RADIUS, SPACING } from '../../theme/colors';
 import type { MealType } from '../../types/fitness';
+import { formatDateKeyShortBg } from '../../utils/nutritionCalculator';
 import { AiMealScanTab } from './AiMealScanTab';
 import { BarcodeScannerTab } from './BarcodeScannerTab';
 import { ComboMealTab } from './ComboMealTab';
@@ -56,6 +58,8 @@ function AddFoodModalBody({
 }: AddFoodModalBodyProps) {
   const [selectedMeal, setSelectedMeal] = useState<MealType>(initialMeal);
   const [activeMode, setActiveMode] = useState<AddFoodMode>(initialMode);
+  const { todayKey: realTodayKey } = useTodayDate();
+  const isHistoricalDate = todayKey !== realTodayKey;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -66,7 +70,12 @@ function AddFoodModalBody({
         {/* Header */}
         <View style={styles.header}>
           <View>
-            <Text style={styles.headerSubtitle}>ДНЕВНИК НА ХРАНЕНЕТО</Text>
+            <Text style={styles.headerSubtitle}>
+              ДНЕВНИК НА ХРАНЕНЕТО
+              {isHistoricalDate
+                ? ` · ${formatDateKeyShortBg(todayKey).toUpperCase()}`
+                : ''}
+            </Text>
             <Text style={styles.headerTitle}>Добави храна</Text>
           </View>
           <Pressable
