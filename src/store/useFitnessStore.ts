@@ -14,6 +14,7 @@ import type {
   ActiveWorkout,
   ActiveWorkoutSet,
   AiScanUsage,
+  BodyMeasurementEntry,
   CustomExerciseInput,
   DailyActivity,
   Exercise,
@@ -50,6 +51,7 @@ import {
   getExerciseHistoricalBest,
 } from '../utils/plateCalculator';
 import { toggleIdInList } from '../utils/quickFoods';
+import { upsertMeasurementEntry } from '../utils/measurementStats';
 
 export function getConfiguredDailyAiScanLimit(): number {
   const raw = process.env.EXPO_PUBLIC_DAILY_AI_SCAN_LIMIT?.trim();
@@ -129,6 +131,7 @@ interface FitnessState {
   dailyActivities: Record<string, DailyActivity>;
   weightLogs: WeightEntry[];
   deletedWeightDates: string[];
+  bodyMeasurements: BodyMeasurementEntry[];
   aiScanUsage: AiScanUsage;
   dailyAiScanLimit: number;
 
@@ -170,13 +173,17 @@ interface FitnessState {
   setDailyStepGoal: (goal: number) => void;
   addWater: (deltaMl: number, dateKey?: string) => void;
 
-  // Body weight history
+  // Body weight & circumference measurements
   logWeight: (input: {
     date?: string;
     weightKg: number;
     note?: string;
   }) => void;
   removeWeightLog: (date: string) => void;
+  logBodyMeasurement: (
+    entry: Omit<BodyMeasurementEntry, 'updatedAt'> & { date?: string }
+  ) => void;
+  removeBodyMeasurement: (date: string) => void;
 
   // Workouts
   addWorkoutSession: (session: Omit<WorkoutSession, 'id'>) => void;
@@ -313,6 +320,7 @@ export const useFitnessStore = create<FitnessState>()(
       ),
       weightLogs: [],
       deletedWeightDates: [],
+      bodyMeasurements: [],
       aiScanUsage: {
         date: getTodayDateKey(),
         count: 0,
@@ -795,6 +803,32 @@ export const useFitnessStore = create<FitnessState>()(
             ].slice(0, 200),
           };
         });
+      },
+
+      logBodyMeasurement: (entry) => {
+        const targetDate = entry.date?.trim() || getTodayDateKey();
+        const now = Date.now();
+        set((state) => ({
+          lastLocalMutationAt: now,
+          bodyMeasurements: upsertMeasurementEntry(
+            state.bodyMeasurements ?? [],
+            {
+              ...entry,
+              date: targetDate,
+              updatedAt: now,
+            }
+          ),
+        }));
+      },
+
+      removeBodyMeasurement: (date) => {
+        const now = Date.now();
+        set((state) => ({
+          lastLocalMutationAt: now,
+          bodyMeasurements: (state.bodyMeasurements ?? []).filter(
+            (e) => e.date !== date
+          ),
+        }));
       },
 
       addWater: (deltaMl, dateKey) => {
@@ -1285,6 +1319,7 @@ export const useFitnessStore = create<FitnessState>()(
           dailyActivities: {},
           weightLogs: [],
           deletedWeightDates: [],
+          bodyMeasurements: [],
           aiScanUsage: {
             date: getTodayDateKey(),
             count: 0,
@@ -1364,6 +1399,9 @@ export const useFitnessStore = create<FitnessState>()(
           favoriteFoodIds: Array.isArray(persisted.favoriteFoodIds)
             ? persisted.favoriteFoodIds
             : currentState.favoriteFoodIds,
+          bodyMeasurements: Array.isArray(persisted.bodyMeasurements)
+            ? persisted.bodyMeasurements
+            : currentState.bodyMeasurements,
         };
       },
       partialize: (state) => ({
@@ -1385,6 +1423,7 @@ export const useFitnessStore = create<FitnessState>()(
         dailyActivities: state.dailyActivities,
         weightLogs: state.weightLogs,
         deletedWeightDates: state.deletedWeightDates,
+        bodyMeasurements: state.bodyMeasurements,
         aiScanUsage: state.aiScanUsage,
         dailyAiScanLimit: state.dailyAiScanLimit,
       }),

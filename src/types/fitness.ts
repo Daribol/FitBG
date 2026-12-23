@@ -249,6 +249,26 @@ export interface WeightEntry {
 
 export type WeightRangeFilter = '7d' | '30d' | 'all';
 
+export type BodyMeasurementField =
+  | 'waistCm'
+  | 'chestCm'
+  | 'armCm'
+  | 'thighCm'
+  | 'hipsCm'
+  | 'calfCm';
+
+export interface BodyMeasurementEntry {
+  date: string; // YYYY-MM-DD
+  waistCm?: number;
+  chestCm?: number;
+  armCm?: number;
+  thighCm?: number;
+  hipsCm?: number;
+  calfCm?: number;
+  note?: string;
+  updatedAt?: number;
+}
+
 export interface NutritionCalculationInput {
   gender: Gender;
   age: number;

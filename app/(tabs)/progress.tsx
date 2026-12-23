@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BodyMeasurementsCard } from '../../src/components/BodyMeasurementsCard';
 import { HydrationTrendsCard } from '../../src/components/HydrationTrendsCard';
 import { NutritionTrendsCard } from '../../src/components/NutritionTrendsCard';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
@@ -176,6 +177,8 @@ export default function ProgressScreen() {
         <StreakBannerCard variant="detailed" />
 
         <WeightTrackerCard />
+
+        <BodyMeasurementsCard />
 
         <NutritionTrendsCard />
 
