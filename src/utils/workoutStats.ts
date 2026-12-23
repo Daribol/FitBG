@@ -69,7 +69,9 @@ export function getPersonalRecord(
     for (const entry of session.exercises) {
       if (entry.exerciseId !== exerciseId) continue;
       for (const set of entry.sets) {
-        if (!set.completed || set.reps <= 0) continue;
+        if (!set.completed || set.reps <= 0 || set.setType === 'warmup') {
+          continue;
+        }
         if (
           !best ||
           set.weightKg > best.weightKg ||

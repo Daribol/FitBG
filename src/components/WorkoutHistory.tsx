@@ -7,6 +7,11 @@ import { COLORS, RADIUS, SPACING } from '../theme/colors';
 import type { WorkoutSession } from '../types/fitness';
 import { formatDateKeyShortBg } from '../utils/nutritionCalculator';
 import {
+  computeWorkingSetNumbers,
+  getRpeColor,
+  getSetTypeBadge,
+} from '../utils/setMetadata';
+import {
   formatKg,
   getSessionSetCount,
   getSessionVolume,
@@ -100,22 +105,67 @@ export function WorkoutHistory() {
 
               {open ? (
                 <View style={styles.details}>
-                  {session.exercises.map((entry) => (
-                    <View key={entry.id} style={styles.exBlock}>
-                      <Text style={styles.exName}>{entry.exerciseName}</Text>
-                      {entry.sets.map((s, i) => (
-                        <View key={s.id} style={styles.setRow}>
-                          <Text style={styles.setNum}>{i + 1}</Text>
-                          <Text style={styles.setVal}>
-                            {formatKg(s.weightKg)} кг × {s.reps} повт.
-                          </Text>
-                          {!s.completed ? (
-                            <Text style={styles.skipped}>пропусната</Text>
-                          ) : null}
-                        </View>
-                      ))}
-                    </View>
-                  ))}
+                  {session.exercises.map((entry) => {
+                    const workingNums = computeWorkingSetNumbers(entry.sets);
+                    return (
+                      <View key={entry.id} style={styles.exBlock}>
+                        <Text style={styles.exName}>{entry.exerciseName}</Text>
+                        {entry.notes ? (
+                          <View style={styles.exNoteRow}>
+                            <Ionicons
+                              name="document-text-outline"
+                              size={12}
+                              color={COLORS.protein}
+                            />
+                            <Text style={styles.exNoteText}>{entry.notes}</Text>
+                          </View>
+                        ) : null}
+                        {entry.sets.map((s, i) => {
+                          const badge = getSetTypeBadge(
+                            s.setType,
+                            workingNums[i]
+                          );
+                          return (
+                            <View key={s.id} style={styles.setRow}>
+                              <View
+                                style={[
+                                  styles.setBadge,
+                                  { backgroundColor: badge.bg },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.setBadgeText,
+                                    { color: badge.color },
+                                  ]}
+                                >
+                                  {badge.short}
+                                </Text>
+                              </View>
+                              <Text style={styles.setVal}>
+                                {formatKg(s.weightKg)} кг × {s.reps} повт.
+                              </Text>
+                              {s.rpe !== undefined ? (
+                                <View style={styles.rpeBadge}>
+                                  <Text
+                                    style={[
+                                      styles.rpeBadgeText,
+                                      { color: getRpeColor(s.rpe) },
+                                    ]}
+                                  >
+                                    RPE {s.rpe}
+                                  </Text>
+                                </View>
+                              ) : null}
+                              {!s.completed ? (
+                                <Text style={styles.skipped}>пропусната</Text>
+                              ) : null}
+                            </View>
+                          );
+                        })}
+                      </View>
+                    );
+                  })}
                 </View>
               ) : null}
 
@@ -235,18 +285,43 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginBottom: 2,
   },
-  setRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
-  setNum: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: COLORS.surfaceElevated,
-    color: COLORS.textSecondary,
+  exNoteRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 5,
+    backgroundColor: COLORS.proteinMuted,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    marginBottom: 3,
+  },
+  exNoteText: {
+    flex: 1,
+    color: COLORS.protein,
     fontSize: 12,
+    fontWeight: '600',
+  },
+  setRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
+  setBadge: {
+    width: 23,
+    height: 23,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  setBadgeText: {
+    fontSize: 11.5,
     fontWeight: '800',
-    textAlign: 'center',
-    lineHeight: 22,
-    overflow: 'hidden',
+  },
+  rpeBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.surfaceElevated,
+  },
+  rpeBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '800',
   },
   setVal: { color: COLORS.textSecondary, fontSize: 13, fontWeight: '600' },
   skipped: { color: COLORS.textMuted, fontSize: 11 },

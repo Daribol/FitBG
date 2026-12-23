@@ -17,6 +17,7 @@ import { useFitnessStore } from '../store/useFitnessStore';
 import { COLORS, RADIUS, SPACING } from '../theme/colors';
 import type {
   ActiveWorkoutExercise,
+  ActiveWorkoutSet,
   Exercise,
   WorkoutSet,
   WorkoutSummary,
@@ -27,6 +28,15 @@ import {
   type ExerciseHistoricalBest,
   getExerciseHistoricalBest,
 } from '../utils/plateCalculator';
+import {
+  computeWorkingSetNumbers,
+  cycleSetType,
+  getLastNoteForExercise,
+  getRpeColor,
+  getRpeDescriptionBg,
+  getSetTypeBadge,
+  RPE_OPTIONS,
+} from '../utils/setMetadata';
 import {
   formatDuration,
   formatKg,
@@ -234,6 +244,7 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
           if (!meta) return null;
           const prevSets = getLastSetsForExercise(sessions, meta.id);
           const histBest = getExerciseHistoricalBest(sessions, meta.id);
+          const lastNote = getLastNoteForExercise(sessions, meta.id);
           return (
             <ExerciseCard
               key={entry.id}
@@ -241,6 +252,7 @@ export function ActiveWorkoutView({ onFinished, onInfo }: Props) {
               meta={meta}
               previous={prevSets}
               historicalBest={histBest}
+              lastNote={lastNote}
               onInfo={() => onInfo(meta)}
               onSetCompleted={handleSetCompleted}
               onOpenPlateCalc={() => {
@@ -401,6 +413,7 @@ function ExerciseCard({
   meta,
   previous,
   historicalBest,
+  lastNote,
   onInfo,
   onSetCompleted,
   onOpenPlateCalc,
@@ -409,12 +422,26 @@ function ExerciseCard({
   meta: Exercise;
   previous: WorkoutSet[];
   historicalBest: ExerciseHistoricalBest | null;
+  lastNote: string | null;
   onInfo: () => void;
   onSetCompleted: () => void;
   onOpenPlateCalc: () => void;
 }) {
   const addActiveSet = useFitnessStore((s) => s.addActiveSet);
   const removeActiveExercise = useFitnessStore((s) => s.removeActiveExercise);
+  const updateActiveExerciseNotes = useFitnessStore(
+    (s) => s.updateActiveExerciseNotes
+  );
+
+  const [noteOpen, setNoteOpen] = useState<boolean>(() =>
+    Boolean(entry.notes?.trim())
+  );
+
+  const workingNumbers = useMemo(
+    () => computeWorkingSetNumbers(entry.sets),
+    [entry.sets]
+  );
+  const hasNoteText = Boolean(entry.notes?.trim());
 
   return (
     <View style={styles.card}>
@@ -441,6 +468,24 @@ function ExerciseCard({
             ) : null}
           </View>
         </View>
+        <Pressable
+          onPress={() => setNoteOpen((v) => !v)}
+          hitSlop={8}
+          style={styles.iconBtn}
+          accessibilityLabel="Бележка към упражнението"
+        >
+          <Ionicons
+            name={
+              hasNoteText || noteOpen
+                ? 'document-text'
+                : 'document-text-outline'
+            }
+            size={20}
+            color={
+              hasNoteText || noteOpen ? COLORS.accent : COLORS.textSecondary
+            }
+          />
+        </Pressable>
         <Pressable
           onPress={onOpenPlateCalc}
           hitSlop={8}
@@ -484,8 +529,44 @@ function ExerciseCard({
         </Pressable>
       </View>
 
+      {lastNote && !noteOpen && !hasNoteText ? (
+        <Pressable
+          onPress={() => setNoteOpen(true)}
+          style={styles.prevNoteBanner}
+        >
+          <Ionicons
+            name="chatbubble-ellipses-outline"
+            size={13}
+            color={COLORS.protein}
+          />
+          <Text style={styles.prevNoteText} numberOfLines={2}>
+            Предна бележка: {lastNote}
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {noteOpen || hasNoteText ? (
+        <View style={styles.noteInputBox}>
+          {lastNote ? (
+            <Text style={styles.prevNoteInline} numberOfLines={1}>
+              Предна: {lastNote}
+            </Text>
+          ) : null}
+          <TextInput
+            value={entry.notes ?? ''}
+            onChangeText={(v) => updateActiveExerciseNotes(entry.id, v)}
+            placeholder="Бележка (напр. седалка №4, темпо, усещане)..."
+            placeholderTextColor={COLORS.textMuted}
+            style={styles.exerciseNoteInput}
+            selectionColor={COLORS.accent}
+            multiline
+            maxLength={200}
+          />
+        </View>
+      ) : null}
+
       <View style={styles.tableHead}>
-        <Text style={[styles.th, { width: 28 }]}>Сер.</Text>
+        <Text style={[styles.th, { width: 30 }]}>Тип</Text>
         <Text style={[styles.th, { flex: 1.3 }]}>Предишен</Text>
         <Text style={[styles.th, { flex: 1, textAlign: 'center' }]}>Кг</Text>
         <Text style={[styles.th, { flex: 1, textAlign: 'center' }]}>Повт.</Text>
@@ -496,7 +577,7 @@ function ExerciseCard({
         <SetRow
           key={set.id}
           entryId={entry.id}
-          index={idx}
+          workingNumber={workingNumbers[idx]}
           set={set}
           prev={previous[idx] ?? previous[previous.length - 1]}
           historicalBest={historicalBest}
@@ -514,15 +595,15 @@ function ExerciseCard({
 
 function SetRow({
   entryId,
-  index,
+  workingNumber,
   set,
   prev,
   historicalBest,
   onCompleted,
 }: {
   entryId: string;
-  index: number;
-  set: { id: string; weight: string; reps: string; completed: boolean };
+  workingNumber: number;
+  set: ActiveWorkoutSet;
   prev: WorkoutSet | undefined;
   historicalBest: ExerciseHistoricalBest | null;
   onCompleted: () => void;
@@ -530,6 +611,8 @@ function SetRow({
   const updateActiveSet = useFitnessStore((s) => s.updateActiveSet);
   const toggleActiveSet = useFitnessStore((s) => s.toggleActiveSet);
   const removeActiveSet = useFitnessStore((s) => s.removeActiveSet);
+
+  const [rpeOpen, setRpeOpen] = useState(false);
 
   const prevWeight = prev ? formatKg(prev.weightKg) : '';
   const prevReps = prev ? String(prev.reps) : '';
@@ -539,8 +622,16 @@ function SetRow({
   const prEval = evaluateSetPersonalRecord(
     effectiveWeight,
     effectiveReps,
-    historicalBest
+    historicalBest,
+    set.setType
   );
+
+  const badge = getSetTypeBadge(set.setType, workingNumber);
+  const isNonWorking = Boolean(set.setType && set.setType !== 'working');
+
+  const handleCycleType = () => {
+    updateActiveSet(entryId, set.id, { setType: cycleSetType(set.setType) });
+  };
 
   const handleToggle = () => {
     if (!set.completed) {
@@ -549,7 +640,11 @@ function SetRow({
         set.id,
         prev ? { weight: prevWeight, reps: prevReps } : undefined
       );
-      onCompleted();
+      if (set.setType !== 'warmup') {
+        onCompleted();
+      } else {
+        onCompleted();
+      }
     } else {
       toggleActiveSet(entryId, set.id);
     }
@@ -566,7 +661,17 @@ function SetRow({
           set.completed && prEval.isPr && styles.setRowPrDone,
         ]}
       >
-        <Text style={[styles.setNum, { width: 28 }]}>{index + 1}</Text>
+        <Pressable
+          onPress={handleCycleType}
+          hitSlop={6}
+          style={[styles.setTypePill, { backgroundColor: badge.bg }]}
+          accessibilityLabel={`Тип серия: ${badge.fullBg}. Натисни за смяна`}
+        >
+          <Text style={[styles.setTypePillText, { color: badge.color }]}>
+            {badge.short}
+          </Text>
+        </Pressable>
+
         <Pressable
           style={{ flex: 1.3 }}
           disabled={!prev || set.completed}
@@ -618,17 +723,92 @@ function SetRow({
         </Pressable>
       </Pressable>
 
-      {prEval.isPr ? (
-        <View
+      {/* Compact Set Meta Row: Type tag + RPE button + PR celebration */}
+      <View style={styles.setMetaRow}>
+        {isNonWorking ? (
+          <Pressable
+            onPress={handleCycleType}
+            style={[styles.metaChip, { backgroundColor: badge.bg }]}
+          >
+            <Text style={[styles.metaChipText, { color: badge.color }]}>
+              {badge.fullBg}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        <Pressable
+          onPress={() => setRpeOpen((v) => !v)}
+          hitSlop={4}
           style={[
-            styles.prSetBanner,
-            set.completed ? styles.prSetBannerDone : styles.prSetBannerDraft,
+            styles.rpeTriggerChip,
+            set.rpe !== undefined && styles.rpeTriggerChipActive,
           ]}
         >
-          <Ionicons name="trophy" size={12} color={COLORS.carbs} />
-          <Text style={styles.prSetBannerText}>
-            {set.completed ? 'НОВ ЛИЧЕН РЕКОРД!' : 'Заявка за рекорд'} · 1RM ~
-            {Math.round(prEval.estimated1RM)} кг
+          <Text
+            style={[
+              styles.rpeTriggerText,
+              set.rpe !== undefined && {
+                color: getRpeColor(set.rpe),
+                fontWeight: '800',
+              },
+            ]}
+          >
+            {set.rpe !== undefined ? `RPE ${set.rpe}` : '+ RPE'}
+          </Text>
+        </Pressable>
+
+        {prEval.isPr ? (
+          <View
+            style={[
+              styles.prSetBanner,
+              set.completed ? styles.prSetBannerDone : styles.prSetBannerDraft,
+            ]}
+          >
+            <Ionicons name="trophy" size={11} color={COLORS.carbs} />
+            <Text style={styles.prSetBannerText}>
+              {set.completed ? 'НОВ РЕКОРД!' : 'Заявка PR'} · 1RM ~
+              {Math.round(prEval.estimated1RM)} кг
+            </Text>
+          </View>
+        ) : null}
+      </View>
+
+      {/* Expandable Inline RPE Picker */}
+      {rpeOpen ? (
+        <View style={styles.rpePickerBox}>
+          <View style={styles.rpeChipsRow}>
+            {RPE_OPTIONS.map((val) => {
+              const selected = set.rpe === val;
+              return (
+                <Pressable
+                  key={val}
+                  onPress={() => {
+                    updateActiveSet(entryId, set.id, {
+                      rpe: selected ? undefined : val,
+                    });
+                    setRpeOpen(false);
+                  }}
+                  style={[
+                    styles.rpeOptionBtn,
+                    selected && styles.rpeOptionBtnSelected,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.rpeOptionText,
+                      selected && styles.rpeOptionTextSelected,
+                    ]}
+                  >
+                    {val}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={styles.rpeHintText}>
+            {set.rpe !== undefined
+              ? `RPE ${set.rpe}: ${getRpeDescriptionBg(set.rpe)}`
+              : 'Избери RPE (6 = леко, 8 = 2 повт. в резерв, 10 = пълен отказ)'}
           </Text>
         </View>
       ) : null}
@@ -755,6 +935,42 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   iconBtn: { padding: 4 },
+  prevNoteBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.proteinMuted,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 6,
+  },
+  prevNoteText: {
+    flex: 1,
+    color: COLORS.protein,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  noteInputBox: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.accentBorder,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 6,
+    gap: 3,
+  },
+  prevNoteInline: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  exerciseNoteInput: {
+    color: COLORS.text,
+    fontSize: 13,
+    fontWeight: '600',
+    minHeight: 34,
+    paddingVertical: 2,
+  },
   tableHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -768,7 +984,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   setBlock: {
-    gap: 3,
+    gap: 4,
   },
   setRow: {
     flexDirection: 'row',
@@ -782,12 +998,94 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(245, 158, 11, 0.45)',
   },
+  setTypePill: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  setTypePillText: {
+    fontSize: 13.5,
+    fontWeight: '900',
+  },
+  setMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginLeft: 34,
+  },
+  metaChip: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: RADIUS.pill,
+  },
+  metaChipText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  rpeTriggerChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  rpeTriggerChipActive: {
+    borderColor: COLORS.borderStrong,
+  },
+  rpeTriggerText: {
+    color: COLORS.textMuted,
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  rpePickerBox: {
+    marginLeft: 34,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    padding: SPACING.sm,
+    gap: 6,
+  },
+  rpeChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  rpeOptionBtn: {
+    minWidth: 32,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+  },
+  rpeOptionBtnSelected: {
+    backgroundColor: COLORS.accent,
+    borderColor: COLORS.accent,
+  },
+  rpeOptionText: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  rpeOptionTextSelected: {
+    color: COLORS.accentText,
+  },
+  rpeHintText: {
+    color: COLORS.textSecondary,
+    fontSize: 11,
+    fontWeight: '600',
+  },
   prSetBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    alignSelf: 'flex-start',
-    marginLeft: 28,
+    gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: RADIUS.pill,

@@ -20,8 +20,14 @@ import type {
   Exercise,
   WorkoutExerciseEntry,
   WorkoutSession,
+  WorkoutSetType,
 } from '../types/fitness';
 import { formatDateKeyShortBg } from '../utils/nutritionCalculator';
+import {
+  computeWorkingSetNumbers,
+  cycleSetType,
+  getSetTypeBadge,
+} from '../utils/setMetadata';
 import { parseNumber } from '../utils/workoutStats';
 
 interface EditableSetRow {
@@ -29,6 +35,8 @@ interface EditableSetRow {
   weightText: string;
   repsText: string;
   completed: boolean;
+  setType?: WorkoutSetType;
+  rpe?: number;
 }
 
 interface EditableExerciseBlock {
@@ -37,6 +45,7 @@ interface EditableExerciseBlock {
   exerciseName: string;
   muscleGroup: WorkoutExerciseEntry['muscleGroup'];
   primaryMuscleKey: WorkoutExerciseEntry['primaryMuscleKey'];
+  notesText: string;
   sets: EditableSetRow[];
 }
 
@@ -67,6 +76,7 @@ function EditWorkoutSessionBody({
       exerciseName: ex.exerciseName,
       muscleGroup: ex.muscleGroup,
       primaryMuscleKey: ex.primaryMuscleKey,
+      notesText: ex.notes ?? '',
       sets:
         ex.sets.length > 0
           ? ex.sets.map((s) => ({
@@ -74,6 +84,8 @@ function EditWorkoutSessionBody({
               weightText: String(s.weightKg),
               repsText: String(s.reps),
               completed: s.completed,
+              setType: s.setType,
+              rpe: s.rpe,
             }))
           : [
               {
@@ -191,6 +203,7 @@ function EditWorkoutSessionBody({
         exerciseName: ex.name,
         muscleGroup: ex.muscleGroup,
         primaryMuscleKey: ex.primaryMuscleKey,
+        notesText: '',
         sets: [
           {
             id: nextId('set'),
@@ -217,12 +230,15 @@ function EditWorkoutSessionBody({
       exerciseName: b.exerciseName,
       muscleGroup: b.muscleGroup,
       primaryMuscleKey: b.primaryMuscleKey,
+      notes: b.notesText.trim() || undefined,
       sets: b.sets.map((s, idx) => ({
         id: s.id,
         setNumber: idx + 1,
         weightKg: Math.round(Math.max(0, parseNumber(s.weightText)) * 10) / 10,
         reps: Math.max(0, Math.round(parseNumber(s.repsText))),
         completed: s.completed,
+        setType: s.setType && s.setType !== 'working' ? s.setType : undefined,
+        rpe: s.rpe,
       })),
     }));
 
@@ -334,48 +350,94 @@ function EditWorkoutSessionBody({
           </View>
 
           {/* Exercise Blocks */}
-          {blocks.map((block) => (
-            <View key={block.id} style={styles.exCard}>
-              <View style={styles.exHeader}>
-                <View style={styles.exTitleWrap}>
-                  <Text style={styles.exName}>{block.exerciseName}</Text>
-                  <Text style={styles.exMuscle}>{block.muscleGroup}</Text>
+          {blocks.map((block) => {
+            const workNums = computeWorkingSetNumbers(block.sets);
+            return (
+              <View key={block.id} style={styles.exCard}>
+                <View style={styles.exHeader}>
+                  <View style={styles.exTitleWrap}>
+                    <Text style={styles.exName}>{block.exerciseName}</Text>
+                    <Text style={styles.exMuscle}>{block.muscleGroup}</Text>
+                  </View>
+                  <Pressable
+                    onPress={() => removeExerciseBlock(block.id)}
+                    hitSlop={8}
+                    style={styles.removeExBtn}
+                    accessibilityLabel={`Премахни ${block.exerciseName}`}
+                  >
+                    <Ionicons
+                      name="trash-outline"
+                      size={16}
+                      color={COLORS.danger}
+                    />
+                  </Pressable>
                 </View>
-                <Pressable
-                  onPress={() => removeExerciseBlock(block.id)}
-                  hitSlop={8}
-                  style={styles.removeExBtn}
-                  accessibilityLabel={`Премахни ${block.exerciseName}`}
-                >
-                  <Ionicons
-                    name="trash-outline"
-                    size={16}
-                    color={COLORS.danger}
-                  />
-                </Pressable>
-              </View>
 
-              <View style={styles.tableHeader}>
-                <Text style={[styles.colHeader, { width: 28 }]}>#</Text>
-                <Text style={[styles.colHeader, { flex: 1 }]}>Тежест (кг)</Text>
-                <Text style={[styles.colHeader, { flex: 1 }]}>Повт.</Text>
-                <Text style={[styles.colHeader, { width: 64, textAlign: 'right' }]}>
-                  Статус
-                </Text>
-              </View>
+                <TextInput
+                  value={block.notesText}
+                  onChangeText={(txt) =>
+                    setBlocks((prev) =>
+                      prev.map((b) =>
+                        b.id === block.id ? { ...b, notesText: txt } : b
+                      )
+                    )
+                  }
+                  placeholder="Бележка към упражнението (по избор)..."
+                  placeholderTextColor={COLORS.textMuted}
+                  style={styles.blockNoteInput}
+                  selectionColor={COLORS.accent}
+                  maxLength={200}
+                />
 
-              {block.sets.map((s, idx) => (
-                <View
-                  key={s.id}
-                  style={[
-                    styles.setRow,
-                    !s.completed && styles.setRowSkipped,
-                  ]}
-                >
-                  <Text style={styles.setIdx}>{idx + 1}</Text>
+                <View style={styles.tableHeader}>
+                  <Text style={[styles.colHeader, { width: 28 }]}>Тип</Text>
+                  <Text style={[styles.colHeader, { flex: 1 }]}>
+                    Тежест (кг)
+                  </Text>
+                  <Text style={[styles.colHeader, { flex: 1 }]}>Повт.</Text>
+                  <Text
+                    style={[
+                      styles.colHeader,
+                      { width: 64, textAlign: 'right' },
+                    ]}
+                  >
+                    Статус
+                  </Text>
+                </View>
 
-                  <TextInput
-                    value={s.weightText}
+                {block.sets.map((s, idx) => {
+                  const badge = getSetTypeBadge(s.setType, workNums[idx]);
+                  return (
+                    <View
+                      key={s.id}
+                      style={[
+                        styles.setRow,
+                        !s.completed && styles.setRowSkipped,
+                      ]}
+                    >
+                      <Pressable
+                        onPress={() =>
+                          updateSetField(block.id, s.id, {
+                            setType: cycleSetType(s.setType),
+                          })
+                        }
+                        style={[
+                          styles.editTypePill,
+                          { backgroundColor: badge.bg },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.editTypeText,
+                            { color: badge.color },
+                          ]}
+                        >
+                          {badge.short}
+                        </Text>
+                      </Pressable>
+
+                      <TextInput
+                        value={s.weightText}
                     onChangeText={(t) =>
                       updateSetField(block.id, s.id, { weightText: t })
                     }
@@ -432,7 +494,8 @@ function EditWorkoutSessionBody({
                     ) : null}
                   </View>
                 </View>
-              ))}
+                  );
+                })}
 
               <Pressable
                 onPress={() => addSetToBlock(block.id)}
@@ -442,7 +505,8 @@ function EditWorkoutSessionBody({
                 <Text style={styles.addSetText}>Добави серия</Text>
               </Pressable>
             </View>
-          ))}
+            );
+          })}
 
           {/* Exercise Picker */}
           {pickerOpen ? (
@@ -659,6 +723,28 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.dangerMuted,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  blockNoteInput: {
+    height: 38,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: SPACING.sm,
+    color: COLORS.text,
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  editTypePill: {
+    width: 28,
+    height: 36,
+    borderRadius: RADIUS.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editTypeText: {
+    fontSize: 13,
+    fontWeight: '800',
   },
   tableHeader: {
     flexDirection: 'row',

@@ -204,8 +204,9 @@ interface FitnessState {
   updateActiveSet: (
     entryId: string,
     setId: string,
-    patch: Partial<Pick<ActiveWorkoutSet, 'weight' | 'reps'>>
+    patch: Partial<Pick<ActiveWorkoutSet, 'weight' | 'reps' | 'setType' | 'rpe'>>
   ) => void;
+  updateActiveExerciseNotes: (entryId: string, notes: string) => void;
   toggleActiveSet: (
     entryId: string,
     setId: string,
@@ -919,6 +920,7 @@ export const useFitnessStore = create<FitnessState>()(
                       weight: s.weightKg > 0 ? String(s.weightKg) : '',
                       reps: s.reps > 0 ? String(s.reps) : '',
                       completed: false,
+                      setType: s.setType,
                     }))
                   : [makeEmptySet()],
             })),
@@ -1032,6 +1034,15 @@ export const useFitnessStore = create<FitnessState>()(
         );
       },
 
+      updateActiveExerciseNotes: (entryId, notes) => {
+        set((state) =>
+          mapActiveExercise(state, entryId, (ex) => ({
+            ...ex,
+            notes,
+          }))
+        );
+      },
+
       toggleActiveSet: (entryId, setId, fallback) => {
         set((state) =>
           mapActiveExercise(state, entryId, (ex) => ({
@@ -1066,8 +1077,12 @@ export const useFitnessStore = create<FitnessState>()(
                 weightKg: parseNumber(s.weight),
                 reps: Math.round(parseNumber(s.reps)),
                 completed: true,
+                setType:
+                  s.setType && s.setType !== 'working' ? s.setType : undefined,
+                rpe: s.rpe,
               }));
             if (doneSets.length === 0) return null;
+            const trimmedNotes = entry.notes?.trim() || undefined;
             return {
               id: `${entry.id}-${idx}`,
               exerciseId: meta.id,
@@ -1075,6 +1090,7 @@ export const useFitnessStore = create<FitnessState>()(
               muscleGroup: meta.muscleGroup,
               primaryMuscleKey: meta.primaryMuscleKey,
               sets: doneSets,
+              notes: trimmedNotes,
             };
           })
           .filter((e): e is NonNullable<typeof e> => e !== null);
@@ -1101,7 +1117,12 @@ export const useFitnessStore = create<FitnessState>()(
           if (!histBest) continue;
           const hitPr = entry.sets.some(
             (s) =>
-              evaluateSetPersonalRecord(s.weightKg, s.reps, histBest).isPr
+              evaluateSetPersonalRecord(
+                s.weightKg,
+                s.reps,
+                histBest,
+                s.setType
+              ).isPr
           );
           if (hitPr && !prExerciseNames.includes(entry.exerciseName)) {
             prExerciseNames.push(entry.exerciseName);

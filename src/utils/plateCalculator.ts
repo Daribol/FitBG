@@ -1,4 +1,4 @@
-import type { WorkoutSession } from '../types/fitness';
+import type { WorkoutSession, WorkoutSetType } from '../types/fitness';
 import { estimateOneRepMax } from './nutritionCalculator';
 
 export const BAR_WEIGHT_OPTIONS = [
@@ -173,7 +173,14 @@ export function getExerciseHistoricalBest(
     for (const entry of session.exercises) {
       if (entry.exerciseId !== exerciseId) continue;
       for (const set of entry.sets) {
-        if (!set.completed || set.reps <= 0 || set.weightKg <= 0) continue;
+        if (
+          !set.completed ||
+          set.reps <= 0 ||
+          set.weightKg <= 0 ||
+          set.setType === 'warmup'
+        ) {
+          continue;
+        }
         hasAny = true;
         if (
           set.weightKg > maxWeightKg ||
@@ -204,7 +211,8 @@ export type SetPrKind = 'weight_pr' | '1rm_pr' | null;
 export function evaluateSetPersonalRecord(
   weightKg: number,
   reps: number,
-  historicalBest: ExerciseHistoricalBest | null
+  historicalBest: ExerciseHistoricalBest | null,
+  setType?: WorkoutSetType
 ): {
   isPr: boolean;
   kind: SetPrKind;
@@ -215,7 +223,7 @@ export function evaluateSetPersonalRecord(
   }
 
   const estimated1RM = Math.round(estimateOneRepMax(weightKg, reps) * 10) / 10;
-  if (!historicalBest) {
+  if (!historicalBest || setType === 'warmup') {
     return { isPr: false, kind: null, estimated1RM };
   }
 

@@ -87,12 +87,16 @@ export interface CustomExerciseInput {
   instructions?: string[];
 }
 
+export type WorkoutSetType = 'working' | 'warmup' | 'dropset' | 'failure';
+
 export interface WorkoutSet {
   id: string;
   setNumber: number;
   weightKg: number;
   reps: number;
   completed: boolean;
+  setType?: WorkoutSetType;
+  rpe?: number;
 }
 
 export interface WorkoutExerciseEntry {
@@ -136,12 +140,15 @@ export interface ActiveWorkoutSet {
   weight: string;
   reps: string;
   completed: boolean;
+  setType?: WorkoutSetType;
+  rpe?: number;
 }
 
 export interface ActiveWorkoutExercise {
   id: string;
   exerciseId: string;
   sets: ActiveWorkoutSet[];
+  notes?: string;
 }
 
 export interface ActiveWorkout {
