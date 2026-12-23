@@ -49,6 +49,7 @@ import {
   evaluateSetPersonalRecord,
   getExerciseHistoricalBest,
 } from '../utils/plateCalculator';
+import { toggleIdInList } from '../utils/quickFoods';
 
 export function getConfiguredDailyAiScanLimit(): number {
   const raw = process.env.EXPO_PUBLIC_DAILY_AI_SCAN_LIMIT?.trim();
@@ -123,6 +124,7 @@ interface FitnessState {
   foodLogs: FoodLog[];
   deletedFoodLogIds: string[];
   customFoods: FoodItem[];
+  favoriteFoodIds: string[];
   barcodeFoods: Record<string, FoodItem>;
   dailyActivities: Record<string, DailyActivity>;
   weightLogs: WeightEntry[];
@@ -151,6 +153,7 @@ interface FitnessState {
   ) => number;
   addCustomFood: (food: Omit<FoodItem, 'id' | 'isCustom'>) => FoodItem;
   removeCustomFood: (id: string) => void;
+  toggleFavoriteFood: (foodId: string) => void;
   saveBarcodeFood: (
     barcode: string,
     food: Omit<FoodItem, 'id' | 'barcode' | 'isCustom'>
@@ -302,6 +305,7 @@ export const useFitnessStore = create<FitnessState>()(
       foodLogs: createSeedFoodLogs(),
       deletedFoodLogIds: [],
       customFoods: [],
+      favoriteFoodIds: [],
       barcodeFoods: {},
       dailyActivities: createSeedDailyActivities(
         INITIAL_USER_PROFILE.dailyStepGoal,
@@ -563,6 +567,16 @@ export const useFitnessStore = create<FitnessState>()(
       removeCustomFood: (id) => {
         set((state) => ({
           customFoods: state.customFoods.filter((item) => item.id !== id),
+          favoriteFoodIds: (state.favoriteFoodIds ?? []).filter(
+            (fid) => fid !== id
+          ),
+        }));
+      },
+
+      toggleFavoriteFood: (foodId) => {
+        if (!foodId) return;
+        set((state) => ({
+          favoriteFoodIds: toggleIdInList(state.favoriteFoodIds ?? [], foodId),
         }));
       },
 
@@ -1266,6 +1280,7 @@ export const useFitnessStore = create<FitnessState>()(
           foodLogs: [],
           deletedFoodLogIds: [],
           customFoods: [],
+          favoriteFoodIds: [],
           barcodeFoods: {},
           dailyActivities: {},
           weightLogs: [],
@@ -1346,6 +1361,9 @@ export const useFitnessStore = create<FitnessState>()(
             typeof persisted.autoStartRestTimer === 'boolean'
               ? persisted.autoStartRestTimer
               : currentState.autoStartRestTimer,
+          favoriteFoodIds: Array.isArray(persisted.favoriteFoodIds)
+            ? persisted.favoriteFoodIds
+            : currentState.favoriteFoodIds,
         };
       },
       partialize: (state) => ({
@@ -1362,6 +1380,7 @@ export const useFitnessStore = create<FitnessState>()(
         foodLogs: state.foodLogs,
         deletedFoodLogIds: state.deletedFoodLogIds,
         customFoods: state.customFoods,
+        favoriteFoodIds: state.favoriteFoodIds,
         barcodeFoods: state.barcodeFoods,
         dailyActivities: state.dailyActivities,
         weightLogs: state.weightLogs,
