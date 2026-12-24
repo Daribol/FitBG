@@ -44,6 +44,8 @@ The application operates seamlessly offline using persisted on-device storage an
 
 ---
 
-## Copyright
+## License
 
-© Darin Bolgurov. All rights reserved.
+Copyright (C) 2026 Darin Bolgurov.
+
+This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see the [LICENSE](LICENSE) file for full terms and conditions. Any derivative work, redistribution, or network/cloud deployment of modified versions must disclose its complete source code under the same AGPL-3.0 license.

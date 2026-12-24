@@ -41,3 +41,6 @@ Thumbs.db
 # generated native folders
 /ios
 /android
+
+# local agent instructions
+AGENTS.md
