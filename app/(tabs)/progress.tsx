@@ -9,6 +9,7 @@ import { HydrationTrendsCard } from '../../src/components/HydrationTrendsCard';
 import { NutritionTrendsCard } from '../../src/components/NutritionTrendsCard';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
 import { StreakBannerCard } from '../../src/components/StreakBannerCard';
+import { WeeklyComparisonCard } from '../../src/components/WeeklyComparisonCard';
 import { WeightTrackerCard } from '../../src/components/WeightTrackerCard';
 import { useTodayDate } from '../../src/hooks/useTodayDate';
 import { useFitnessStore } from '../../src/store/useFitnessStore';
@@ -175,6 +176,8 @@ export default function ProgressScreen() {
         showsVerticalScrollIndicator={false}
       >
         <StreakBannerCard variant="detailed" />
+
+        <WeeklyComparisonCard />
 
         <WeightTrackerCard />
 
